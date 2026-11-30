@@ -1,5 +1,4 @@
 import type { Element, ElementContent, Root } from "hast";
-import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import {
   AlertTriangle,
   Check,
@@ -22,9 +21,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { assetUrl } from "../api";
-import { type HighlightRange, markdownToHast } from "./pipeline";
+import { hastToReact } from "./hast-react";
+import { type HighlightRange, loadMath, markdownToHast, mathLoaded, needsMath } from "./pipeline";
 
 type WithNode<T extends keyof React.JSX.IntrinsicElements> = ComponentProps<T> & { node?: Element };
 
@@ -369,9 +368,14 @@ export function MarkdownView({
   onAnchorClick?: (threadId: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [mathReady, setMathReady] = useState(mathLoaded);
+  useEffect(() => {
+    if (!mathReady && needsMath(source)) void loadMath().then(() => setMathReady(true));
+  }, [source, mathReady]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mathReady swaps the processor inside the pipeline
   const content = useMemo(
-    () => toJsxRuntime(markdownToHast(source, highlights), { Fragment, jsx, jsxs, components, passNode: true }),
-    [source, highlights],
+    () => hastToReact(markdownToHast(source, highlights), components),
+    [source, highlights, mathReady],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-apply after every re-render of the marks
   useEffect(() => {

@@ -183,6 +183,23 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
                   <td>
                     <Badge tone={m.role === "owner" || m.role === "editor" ? "blue" : "amber"}>{m.role}</Badge>
                   </td>
+                  <td className="end">
+                    {role === "owner" && m.id !== me.user.id ? (
+                      <button
+                        type="button"
+                        className="button danger"
+                        onClick={() =>
+                          void api(`/v1/workspaces/${ws}/members/${m.id}`, { method: "DELETE" })
+                            .then(load)
+                            .catch((err: unknown) =>
+                              setError(err instanceof ApiError ? err.code.replaceAll("_", " ") : String(err)),
+                            )
+                        }
+                      >
+                        Remove
+                      </button>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>

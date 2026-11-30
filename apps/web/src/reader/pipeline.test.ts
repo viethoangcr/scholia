@@ -1,11 +1,10 @@
 import type { Element, Root } from "hast";
-import { toJsxRuntime } from "hast-util-to-jsx-runtime";
-import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parseUnifiedDiff } from "../pages/History";
+import { hastToReact } from "./hast-react";
 import { safeUrl } from "./MarkdownView";
-import { markdownToHast, outline } from "./pipeline";
+import { loadMath, markdownToHast, outline } from "./pipeline";
 import { nearestOccurrence, trimRange } from "./selection";
 
 const SOURCE = `# Spec
@@ -17,7 +16,7 @@ All images are stored in \`R2\` buckets & more.
 `;
 
 function html(source: string, highlights: { id: string; start: number; end: number }[] = []) {
-  return renderToStaticMarkup(toJsxRuntime(markdownToHast(source, highlights), { Fragment, jsx, jsxs }));
+  return renderToStaticMarkup(hastToReact(markdownToHast(source, highlights)));
 }
 
 function spans(tree: Root): Element[] {
@@ -68,6 +67,12 @@ describe("reader pipeline", () => {
     expect(SOURCE.slice(Number(bodies[0]?.properties.dataUtf16Start), Number(bodies[0]?.properties.dataUtf16End))).toBe(
       "Bodies move to ",
     );
+  });
+
+  it("loads math syntax lazily", async () => {
+    expect(html("$x$")).not.toContain("math-inline");
+    await loadMath();
+    expect(html("$x$")).toContain("math-inline");
   });
 
   it("builds an outline with heading offsets", () => {

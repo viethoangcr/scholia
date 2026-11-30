@@ -72,6 +72,7 @@ export interface Revision {
   authorType: "user" | "agent" | "system";
   authorName: string;
   resolvedThreadIds: string[];
+  storageTier: "do_sqlite" | "r2";
   byteSize: number;
   createdAt: number;
 }

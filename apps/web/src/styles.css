@@ -1096,8 +1096,7 @@ mark.comment-anchor.active {
   padding-bottom: 12px;
 }
 
-.topbar .sheet-toggle,
-.comment-rail .sheet-close {
+.topbar .sheet-toggle {
   display: none;
 }
 
@@ -1670,11 +1669,6 @@ td.end {
     display: none;
   }
 
-  .comment-rail.sheet-open .sheet-close {
-    display: inline-flex;
-    align-self: flex-end;
-  }
-
   .app-shell {
     flex-direction: column;
   }
@@ -1702,5 +1696,42 @@ td.end {
     left: 12px;
     right: 12px;
     width: auto;
+  }
+}
+
+.cm-host .cm-comment-anchor {
+  background: var(--mark);
+  border-bottom: 2px solid var(--mark-line);
+}
+
+.table-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+
+.small-button {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.sheet-nav {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .comment-rail.sheet-open .sheet-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .comment-rail.sheet-open .sheet-nav strong {
+    font-size: 16px;
   }
 }
