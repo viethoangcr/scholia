@@ -122,6 +122,25 @@ describe("opt-in Yjs edit mode", () => {
     expect(after.contentMarkdown.endsWith("Edited by hand.\n")).toBe(true);
   });
 
+  it("returns 409 when a stale agent patch overlaps text a human changed in the session", async () => {
+    const { owner, ws, agent, artifact, editMode } = await setup();
+    await editMode("live_yjs");
+    const editor = await connectEditor(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/ws`, owner.cookie);
+    await editor.until(() => editor.text.toString() === DOC);
+    editor.text.insert(DOC.indexOf("R2."), "Cloudflare ");
+    await new Promise((r) => setTimeout(r, 50));
+    const res = await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}`, {
+      method: "PATCH",
+      auth: agent,
+      body: JSON.stringify({
+        baseSeq: 1,
+        operations: [{ op: "replace_text", search: "stored in", content: "kept in" }],
+      }),
+    });
+    expect(res.status).toBe(409);
+    editor.socket.close();
+  });
+
   it("refuses Yjs sockets for agents and when no session is live", async () => {
     const { owner, ws, agent, artifact } = await setup();
     const path = `${BASE}/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/ws?mode=yjs`;

@@ -310,7 +310,8 @@ function SortedBody({ node, children, ...props }: WithNode<"tbody">) {
 
 function LazyImage({ node: _node, src, alt, ...props }: WithNode<"img">) {
   const [zoomed, setZoomed] = useState(false);
-  const url = typeof src === "string" ? assetUrl(src) : undefined;
+  const safe = safeUrl(src, false);
+  const url = safe ? assetUrl(safe) : undefined;
   return (
     <>
       <button type="button" className="image-button" onClick={() => setZoomed(true)}>
@@ -325,7 +326,22 @@ function LazyImage({ node: _node, src, alt, ...props }: WithNode<"img">) {
   );
 }
 
-function ExternalLink({ node: _node, href, ...props }: WithNode<"a">) {
+/** Only http(s), mailto and relative/fragment URLs survive; `javascript:`/`data:` etc. are dropped. */
+export function safeUrl(url: unknown, allowMailto = true): string | undefined {
+  if (typeof url !== "string") return undefined;
+  // Browsers ignore control characters and whitespace inside schemes ("java\tscript:").
+  const probe = [...url]
+    .filter((ch) => ch.charCodeAt(0) > 0x20)
+    .join("")
+    .toLowerCase();
+  if (probe.startsWith("//")) return undefined;
+  const scheme = /^([a-z][a-z0-9+.-]*):/.exec(probe)?.[1];
+  if (!scheme || scheme === "http" || scheme === "https" || (allowMailto && scheme === "mailto")) return url.trim();
+  return undefined;
+}
+
+function ExternalLink({ node: _node, href: rawHref, ...props }: WithNode<"a">) {
+  const href = safeUrl(rawHref);
   const external = typeof href === "string" && /^https?:/.test(href);
   return <a {...props} href={href} {...(external ? { target: "_blank", rel: "noreferrer noopener" } : {})} />;
 }

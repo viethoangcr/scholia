@@ -12,8 +12,9 @@ export interface StoredContent {
   byte_size: number;
 }
 
-export function overflowKey(workspaceId: string, artifactId: string): string {
-  return `blobs/${workspaceId}/${artifactId}/head.md`;
+/** Immutable per seq, so a failed D1 commit can never change what the committed head points at. */
+export function overflowKey(workspaceId: string, artifactId: string, seq: number): string {
+  return `blobs/${workspaceId}/${artifactId}/${seq}.md`;
 }
 
 /** Decides inline vs R2 storage for a new head body, writing the R2 object when it overflows. */
@@ -21,6 +22,7 @@ export async function storeContent(
   env: Env,
   workspaceId: string,
   artifactId: string,
+  seq: number,
   markdown: string,
 ): Promise<StoredContent> {
   const byte_size = byteLength(markdown);
@@ -34,7 +36,7 @@ export async function storeContent(
       byte_size,
     };
   }
-  const key = overflowKey(workspaceId, artifactId);
+  const key = overflowKey(workspaceId, artifactId, seq);
   await env.ASSETS_BUCKET.put(key, markdown, {
     httpMetadata: { contentType: "text/markdown; charset=utf-8" },
     sha256: content_sha256,

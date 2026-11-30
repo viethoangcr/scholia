@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { type AppEnv, hasRole, requireRole } from "../auth";
+import { type AppEnv, allowedOrigins, hasRole, requireRole } from "../auth";
 import { readContent } from "../content";
 import { artifactDto, groupMessages, revisionDto, threadDto } from "../dto";
 import type { ArtifactRow, RevisionRow } from "../env";
@@ -169,6 +169,11 @@ export const artifactRoutes = new Hono<AppEnv>()
   // Hibernatable WebSocket for live push (and opt-in Yjs sync). Access is decided here, not by the client.
   .get("/:id/ws", async (c) => {
     if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") throw new HttpError(426, "expected_websocket_upgrade");
+    // Browsers attach cookies to cross-site WebSocket upgrades without CORS, so check Origin explicitly.
+    const origin = c.req.header("origin");
+    if (origin && origin !== new URL(c.req.url).origin && !allowedOrigins(c.env).includes(origin)) {
+      throw new HttpError(403, "forbidden_origin");
+    }
     const artifact = await findArtifact(c);
     const actor = c.get("actor");
     const role = c.get("role");

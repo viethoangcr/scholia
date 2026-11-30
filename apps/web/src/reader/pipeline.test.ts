@@ -4,6 +4,7 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { parseUnifiedDiff } from "../pages/History";
+import { safeUrl } from "./MarkdownView";
 import { markdownToHast, outline } from "./pipeline";
 import { nearestOccurrence, trimRange } from "./selection";
 
@@ -74,6 +75,21 @@ describe("reader pipeline", () => {
       { depth: 1, text: "A", offset: 0 },
       { depth: 2, text: "B c", offset: 5 },
     ]);
+  });
+});
+
+describe("safeUrl", () => {
+  it("drops script-capable protocols and keeps http(s), mailto and relative URLs", () => {
+    expect(safeUrl("javascript:alert(1)")).toBeUndefined();
+    expect(safeUrl(" JaVaScRiPt:alert(1)")).toBeUndefined();
+    expect(safeUrl("java\tscript:alert(1)")).toBeUndefined();
+    expect(safeUrl("data:text/html,x")).toBeUndefined();
+    expect(safeUrl("//evil.example/x")).toBeUndefined();
+    expect(safeUrl("https://example.com")).toBe("https://example.com");
+    expect(safeUrl("/v1/assets/1")).toBe("/v1/assets/1");
+    expect(safeUrl("#h-1")).toBe("#h-1");
+    expect(safeUrl("mailto:a@b.c")).toBe("mailto:a@b.c");
+    expect(safeUrl("mailto:a@b.c", false)).toBeUndefined();
   });
 });
 

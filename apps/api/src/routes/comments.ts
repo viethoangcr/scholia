@@ -220,9 +220,9 @@ export const commentRoutes = new Hono<AppEnv>()
         db
           .prepare(
             `UPDATE comment_threads SET status = 'resolved', resolved_by = ?, resolved_in_seq = ?, resolved_at = ?,
-               updated_at = ? WHERE id = ?`,
+               updated_at = ? WHERE id = ? AND (SELECT head_seq FROM artifacts WHERE id = ?) = ?`,
           )
-          .bind(actor.id, artifact.head_seq, now, now, threadId),
+          .bind(actor.id, artifact.head_seq, now, now, threadId, artifact.id, artifact.head_seq),
       );
     } else if (body.action === "reopen" && current.status !== "open") {
       // Re-attach against the current head using the W3C quote selector.
@@ -237,9 +237,10 @@ export const commentRoutes = new Hono<AppEnv>()
         db
           .prepare(
             `UPDATE comment_threads SET status = 'open', anchor_seq = ?, start_offset_utf16 = ?, end_offset_utf16 = ?,
-               resolved_by = NULL, resolved_in_seq = NULL, resolved_at = NULL, updated_at = ? WHERE id = ?`,
+               resolved_by = NULL, resolved_in_seq = NULL, resolved_at = NULL, updated_at = ?
+             WHERE id = ? AND (SELECT head_seq FROM artifacts WHERE id = ?) = ?`,
           )
-          .bind(artifact.head_seq, match.start, match.end, now, threadId),
+          .bind(artifact.head_seq, match.start, match.end, now, threadId, artifact.id, artifact.head_seq),
       );
     } else {
       statements.push(db.prepare("UPDATE comment_threads SET updated_at = ? WHERE id = ?").bind(now, threadId));
@@ -249,13 +250,29 @@ export const commentRoutes = new Hono<AppEnv>()
         db
           .prepare(
             `INSERT INTO comment_messages (id, thread_id, artifact_id, author_type, author_id, author_name,
-               body_markdown, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               body_markdown, created_at, updated_at)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT head_seq FROM artifacts WHERE id = ?) = ?`,
           )
-          .bind(uuidv7(now), threadId, artifact.id, actor.type, actor.id, actor.name, body.bodyMarkdown, now, now),
+          .bind(
+            uuidv7(now),
+            threadId,
+            artifact.id,
+            actor.type,
+            actor.id,
+            actor.name,
+            body.bodyMarkdown,
+            now,
+            now,
+            artifact.id,
+            artifact.head_seq,
+          ),
       );
     }
     statements.push(openCountSql(db, artifact.id));
-    await db.batch(statements);
+    // Guarded on head_seq: a patch landing between our read and this write would leave offsets for the wrong seq.
+    const [state] = await db.batch(statements);
+    const guarded = body.action === "resolve" || (body.action === "reopen" && current.status !== "open");
+    if (guarded && !state?.meta.changes) throw new HttpError(409, "stale_anchor", { headSeq: artifact.head_seq });
 
     const thread = await loadThread(c, artifact.id, threadId);
     const type =

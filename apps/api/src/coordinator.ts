@@ -331,7 +331,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     const prevSeq = artifact.head_seq;
     const nextSeq = prevSeq + 1;
     const revisionId = uuidv7(now);
-    const stored = await storeContent(this.env, artifact.workspace_id, artifact.id, input.after);
+    const stored = await storeContent(this.env, artifact.workspace_id, artifact.id, nextSeq, input.after);
 
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
@@ -470,6 +470,10 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     const [head] = await db.batch(statements);
     if (!head?.meta.changes) throw new Error(`head_seq moved underneath coordinator for ${artifact.id}`);
 
+    // The previous overflow body is no longer referenced by the committed head.
+    if (artifact.r2_overflow_key && artifact.r2_overflow_key !== stored.r2_overflow_key) {
+      await this.env.ASSETS_BUCKET.delete(artifact.r2_overflow_key);
+    }
     await this.#rebaseLateComments(artifact.id, prevSeq, nextSeq, input.splices, input.after);
     return nextSeq;
   }
@@ -486,21 +490,35 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     await this.env.DB.batch(
       results.map((row) => {
         const mapped = mapRangeThroughSplices({ start: row.start_offset_utf16, end: row.end_offset_utf16 }, splices);
+        // Trust the mapped range only if it still covers the quote (flushes have no splice list).
         const match =
-          mapped ??
-          findQuote(markdown, row.quote_exact, {
-            prefix: row.quote_prefix,
-            suffix: row.quote_suffix,
-            near: row.start_offset_utf16,
-          });
-        return match
-          ? this.env.DB.prepare(
-              "UPDATE comment_threads SET anchor_seq = ?, start_offset_utf16 = ?, end_offset_utf16 = ?, updated_at = ? WHERE id = ?",
-            ).bind(nextSeq, match.start, match.end, now, row.id)
-          : this.env.DB.prepare("UPDATE comment_threads SET status = 'orphaned', updated_at = ? WHERE id = ?").bind(
-              now,
-              row.id,
-            );
+          mapped && markdown.slice(mapped.start, mapped.end) === row.quote_exact
+            ? mapped
+            : findQuote(markdown, row.quote_exact, {
+                prefix: row.quote_prefix,
+                suffix: row.quote_suffix,
+                near: mapped?.start ?? row.start_offset_utf16,
+              });
+        if (!match) {
+          return this.env.DB.prepare(
+            "UPDATE comment_threads SET status = 'orphaned', updated_at = ? WHERE id = ?",
+          ).bind(now, row.id);
+        }
+        const { prefix, suffix } = quoteContext(markdown, match.start, match.end);
+        return this.env.DB.prepare(
+          `UPDATE comment_threads SET anchor_seq = ?, start_offset_utf16 = ?, end_offset_utf16 = ?, quote_exact = ?,
+             quote_prefix = ?, quote_suffix = ?, section_heading = ?, updated_at = ? WHERE id = ?`,
+        ).bind(
+          nextSeq,
+          match.start,
+          match.end,
+          markdown.slice(match.start, match.end),
+          prefix,
+          suffix,
+          sectionHeadingAt(markdown, match.start),
+          now,
+          row.id,
+        );
       }),
     );
   }
@@ -508,7 +526,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
   /** Creates the artifact at seq 1: D1 canonical row + index, and the DO revision snapshot. */
   async createArtifact(input: CreateArtifactInput): Promise<ArtifactRow> {
     const now = Date.now();
-    const stored = await storeContent(this.env, input.workspaceId, input.id, input.contentMarkdown);
+    const stored = await storeContent(this.env, input.workspaceId, input.id, 1, input.contentMarkdown);
     const revisionId = uuidv7(now);
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
@@ -887,11 +905,28 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     });
     const actions = payload.commentActions ?? [];
     const resolvingIds = new Set(actions.filter((a) => a.resolve === true).map((a) => a.threadId));
+    // Everything that changed since the agent's baseSeq — other agents and the humans typing — is foreign.
+    const base = payload.baseSeq <= artifact.head_seq ? await this.getRevisionPayload(payload.baseSeq) : null;
+    const foreignChanges = base ? changedRanges(base.markdownSnapshot, before) : [{ start: 0, end: before.length }];
     let result: ReturnType<typeof applyOperations>;
     try {
-      result = applyOperations(before, payload.operations, threads, { resolvingIds });
+      result = applyOperations(before, payload.operations, threads, { resolvingIds, foreignChanges });
     } catch (err) {
       if (!(err instanceof PatchError)) throw err;
+      if (err.code === "conflict") {
+        return {
+          success: false,
+          headSeq: artifact.head_seq,
+          appliedOps: 0,
+          resolvedThreadIds: [],
+          conflict: {
+            expectedBaseSeq: payload.baseSeq,
+            actualHeadSeq: artifact.head_seq,
+            currentMarkdown: before,
+            reason: toJson(err.details),
+          },
+        };
+      }
       return {
         success: false,
         headSeq: artifact.head_seq,
@@ -1005,7 +1040,9 @@ export class ArtifactCoordinator extends DurableObject<Env> {
   async broadcastEvent(event: LiveEvent): Promise<{ deliveredCount: number }> {
     const message = JSON.stringify(event);
     let deliveredCount = 0;
-    for (const ws of this.ctx.getWebSockets()) {
+    // Comments and member names never reach anonymous public viewers.
+    const publicSafe = ["artifact_patched", "agent_status", "edit_mode_changed"].includes(event.type);
+    for (const ws of this.ctx.getWebSockets(publicSafe ? undefined : "access:member")) {
       try {
         ws.send(message);
         deliveredCount += 1;
@@ -1084,9 +1121,14 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       type: "presence",
       payload: { viewers: open.length, people, editors },
     } satisfies LiveEvent);
+    const anonymousPresence = JSON.stringify({
+      type: "presence",
+      payload: { viewers: open.length },
+    } satisfies LiveEvent);
     for (const ws of open) {
       try {
-        ws.send(presence);
+        const member = (ws.deserializeAttachment() as SocketAttachment | null)?.access === "member";
+        ws.send(member ? presence : anonymousPresence);
       } catch {
         // Ignore.
       }

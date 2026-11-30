@@ -186,4 +186,40 @@ describe("hibernatable live push", () => {
     });
     socket.close();
   });
+
+  it("keeps comments away from anonymous public sockets and rejects foreign WebSocket origins", async () => {
+    const { owner, ws, artifact, thread } = await setup();
+    await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/share`, {
+      method: "POST",
+      auth: owner.cookie,
+      body: JSON.stringify({ isPublic: true }),
+    });
+    const url = `${BASE}/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/ws`;
+    const evil = await exports.default.fetch(url, {
+      headers: { Upgrade: "websocket", cookie: owner.cookie, origin: "https://evil.example" },
+    });
+    expect(evil.status).toBe(403);
+
+    const res = await exports.default.fetch(url, { headers: { Upgrade: "websocket" } });
+    const socket = res.webSocket;
+    if (!socket) throw new Error("no websocket");
+    const events: { type: string; payload: Record<string, unknown> }[] = [];
+    socket.accept();
+    socket.addEventListener("message", (event) => {
+      events.push(JSON.parse(String(event.data)));
+    });
+    await thread("serves reads", "Private reviewer note");
+    await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}`, {
+      method: "PATCH",
+      auth: (await createToken(owner, ws.slug)).secret,
+      body: JSON.stringify({ baseSeq: 1, operations: [{ op: "append", content: "x" }] }),
+    });
+    for (let i = 0; i < 100 && !events.some((e) => e.type === "artifact_patched"); i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(events.some((e) => e.type === "artifact_patched")).toBe(true);
+    expect(events.some((e) => e.type.startsWith("comment_"))).toBe(false);
+    expect(events.find((e) => e.type === "presence")?.payload.people).toBeUndefined();
+    socket.close();
+  });
 });
