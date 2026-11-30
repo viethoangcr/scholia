@@ -24,7 +24,7 @@ docs/specs      Source specifications
 
 ## Setup
 
-Requires Node.js >= 22, pnpm 12 (`corepack enable`), and a Cloudflare account for deploys.
+Requires Node.js 26 and pnpm 12.23.0, pinned in `mise.toml` (run `mise install`), plus a Cloudflare account for deploys.
 
 ```bash
 pnpm install

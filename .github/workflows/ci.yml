@@ -37,12 +37,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - name: Install toolchain (mise)
+        uses: jdx/mise-action@v5
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
         with:
-          node-version: "24"
-
-      - name: Enable Corepack (pnpm)
-        run: corepack enable
+          cache: true
 
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
@@ -111,12 +111,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - name: Install toolchain (mise)
+        uses: jdx/mise-action@v5
+        env:
+          MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
         with:
-          node-version: "24"
-
-      - name: Enable Corepack (pnpm)
-        run: corepack enable
+          cache: true
 
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
