@@ -61,12 +61,12 @@ app.get("/v1/public/artifacts/:slug", async (c) => {
 });
 
 // Hibernatable WebSocket for live push events and opt-in Yjs sync.
-app.get("/v1/workspaces/:ws/artifacts/:id/ws", (c) => {
+app.get("/v1/workspaces/:ws/artifacts/:id/ws", async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
     return c.json({ error: "expected_websocket_upgrade" }, 426);
   }
   const coordinator = c.env.ARTIFACT_COORDINATOR.getByName(c.req.param("id"));
-  return coordinator.fetch(c.req.raw);
+  return await coordinator.fetch(c.req.raw);
 });
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
