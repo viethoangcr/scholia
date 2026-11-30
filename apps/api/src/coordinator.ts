@@ -1,9 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { createTwoFilesPatch } from "diff";
+import * as Y from "yjs";
 import { readContent, storeContent } from "./content";
 import type { ArtifactRow, AuthorType, CommentThreadRow, Env } from "./env";
 import { uuidv7 } from "./lib/ids";
-import { findQuote, quoteContext, type Range, type Splice } from "./lib/markdown";
+import { findQuote, quoteContext, type Range, type Splice, sectionHeadingAt } from "./lib/markdown";
 import {
   type AgentCommentAction,
   type AgentPatchOperation,
@@ -13,6 +14,15 @@ import {
   mapRangeThroughSplices,
   PatchError,
 } from "./lib/patch";
+import {
+  absoluteAnchor,
+  handleMessage,
+  relativeAnchor,
+  spliceText,
+  syncStep1Message,
+  TEXT_NAME,
+  updateMessage,
+} from "./lib/yjs";
 
 export type { AgentCommentAction, AgentPatchOperation };
 
@@ -123,6 +133,7 @@ export interface AgentPatchResult {
   appliedOps: number;
   resolvedThreadIds: string[];
   orphanedThreadIds?: string[];
+  mergedIntoEditSession?: boolean;
   conflict?: { expectedBaseSeq: number; actualHeadSeq: number; currentMarkdown: string; reason?: JsonObject };
   error?: { code: string; details: JsonObject };
 }
@@ -140,6 +151,14 @@ interface CommitInput {
   replies: { threadId: string; body: string }[];
   splices: Splice[];
 }
+
+interface EditSessionInfo {
+  startedSeq: number;
+  editors: { id: string; name: string }[];
+  agentPatches: number;
+}
+
+const EDIT_IDLE_MS = 60_000;
 
 function toEngineThread(row: CommentThreadRow): EngineThread {
   return {
@@ -202,6 +221,9 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       const actions = payload.commentActions ?? [];
       const unknown = actions.find((a) => !threads.some((t) => t.id === a.threadId));
       if (unknown) return failure(artifact.head_seq, "unknown_thread", { threadId: unknown.threadId });
+      if (artifact.edit_mode === "live_yjs" && this.#loadEditDoc()) {
+        return this.#applyPatchToEditSession(artifact, rows, payload);
+      }
 
       if (payload.baseSeq > artifact.head_seq) return failure(artifact.head_seq, "invalid_base_seq");
       const before = await readContent(this.env, artifact);
@@ -583,12 +605,33 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], tags);
     pair[1].serializeAttachment(attachment);
+    if (attachment.mode === "yjs") {
+      const doc = this.#loadEditDoc();
+      if (!doc) {
+        pair[1].close(1011, "edit_session_closed");
+      } else {
+        pair[1].send(syncStep1Message(doc));
+        // Full state as an update so the editor renders immediately.
+        pair[1].send(updateMessage(Y.encodeStateAsUpdate(doc)));
+      }
+    }
     await this.#viewersChanged(attachment.artifactId);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (message === "ping") ws.send("pong");
+    if (typeof message === "string") {
+      if (message === "ping") ws.send("pong");
+      return;
+    }
+    const attachment = ws.deserializeAttachment() as SocketAttachment | null;
+    if (attachment?.mode !== "yjs") return;
+    const doc = this.#loadEditDoc();
+    if (!doc) return;
+    const data = new Uint8Array(message);
+    const { reply, relay } = handleMessage(doc, data, ws);
+    if (reply) ws.send(reply);
+    if (relay) for (const peer of this.ctx.getWebSockets("mode:yjs")) if (peer !== ws) this.#send(peer, data);
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -599,6 +642,364 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       // Already closed.
     }
     await this.#viewersChanged(attachment?.artifactId ?? "", ws);
+    // Last editor gone: the alarm flushes the session after 60 s unless someone reconnects.
+    if (attachment?.mode === "yjs" && this.#editorSockets(ws).length === 0) {
+      await this.ctx.storage.setAlarm(Date.now() + EDIT_IDLE_MS);
+    }
+  }
+
+  /** Opt-in Yjs edit mode (spec §4.4): hydrate Y.Doc from D1 and pin open anchors as relative positions. */
+  async enterInteractiveEditMode(input: { artifactId: string; actorId: string; actorName: string }): Promise<{
+    headSeq: number;
+    editMode: "live_yjs";
+  }> {
+    return this.#serialized(async () => {
+      const [artifactRes, threadRes] = await this.env.DB.batch([
+        this.env.DB.prepare("SELECT * FROM artifacts WHERE id = ?").bind(input.artifactId),
+        this.env.DB.prepare("SELECT * FROM comment_threads WHERE artifact_id = ? AND status = 'open'").bind(
+          input.artifactId,
+        ),
+      ]);
+      const artifact = artifactRes?.results[0] as ArtifactRow | undefined;
+      if (!artifact) throw new Error("not_found");
+      if (artifact.edit_mode === "live_yjs" && this.#loadEditDoc()) {
+        const session = await this.ctx.storage.get<EditSessionInfo>("editSession");
+        if (session && !session.editors.some((e) => e.id === input.actorId)) {
+          session.editors.push({ id: input.actorId, name: input.actorName });
+          await this.ctx.storage.put("editSession", session);
+        }
+        return { headSeq: artifact.head_seq, editMode: "live_yjs" as const };
+      }
+
+      const markdown = await readContent(this.env, artifact);
+      const doc = new Y.Doc();
+      doc.getText(TEXT_NAME).insert(0, markdown);
+      const now = Date.now();
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec("DELETE FROM ephemeral_yjs_updates");
+        this.ctx.storage.sql.exec(
+          "INSERT INTO ephemeral_yjs_updates (update_blob, created_at) VALUES (?, ?)",
+          Y.encodeStateAsUpdate(doc),
+          now,
+        );
+        this.ctx.storage.sql.exec(
+          `INSERT INTO coord_meta (id, artifact_id, workspace_id, head_seq, edit_mode) VALUES (1, ?, ?, ?, 'live_yjs')
+           ON CONFLICT (id) DO UPDATE SET edit_mode = 'live_yjs', head_seq = excluded.head_seq`,
+          artifact.id,
+          artifact.workspace_id,
+          artifact.head_seq,
+        );
+      });
+      this.#attachDoc(doc);
+
+      const text = doc.getText(TEXT_NAME);
+      const threads = (threadRes?.results ?? []) as CommentThreadRow[];
+      await this.env.DB.batch([
+        this.env.DB.prepare("UPDATE artifacts SET edit_mode = 'live_yjs' WHERE id = ?").bind(artifact.id),
+        ...threads.map((t) => {
+          const rel = relativeAnchor(text, t.start_offset_utf16, t.end_offset_utf16);
+          return this.env.DB.prepare(
+            "UPDATE comment_threads SET yjs_rel_start_b64 = ?, yjs_rel_end_b64 = ? WHERE id = ?",
+          ).bind(rel.start, rel.end, t.id);
+        }),
+      ]);
+      await this.ctx.storage.put<EditSessionInfo>("editSession", {
+        startedSeq: artifact.head_seq,
+        editors: [{ id: input.actorId, name: input.actorName }],
+        agentPatches: 0,
+      });
+      await this.ctx.storage.setAlarm(now + EDIT_IDLE_MS);
+      await this.broadcastEvent({
+        type: "edit_mode_changed",
+        payload: { editMode: "live_yjs", headSeq: artifact.head_seq, actorName: input.actorName },
+      });
+      return { headSeq: artifact.head_seq, editMode: "live_yjs" as const };
+    });
+  }
+
+  /**
+   * "Done editing": closes the caller's editor sockets; when no other editor remains, flushes Y.Text to D1
+   * as one new head_seq and returns the artifact to stateless read/comment mode.
+   */
+  async flushInteractiveEditMode(
+    input: { artifactId: string; actorId: string; actorName: string; force?: boolean },
+    label?: string,
+  ): Promise<{ headSeq: number; editMode: "readonly_comment" | "live_yjs" }> {
+    return this.#serialized(async () => {
+      for (const ws of this.ctx.getWebSockets(`user:${input.actorId}`)) {
+        if ((ws.deserializeAttachment() as SocketAttachment | null)?.mode === "yjs") ws.close(1000, "done_editing");
+      }
+      const remaining = this.#editorSockets().filter(
+        (ws) => (ws.deserializeAttachment() as SocketAttachment | null)?.userId !== input.actorId,
+      );
+      const meta = this.ctx.storage.sql
+        .exec<{ head_seq: number }>("SELECT head_seq FROM coord_meta WHERE id = 1")
+        .toArray()[0];
+      if (remaining.length > 0 && !input.force) {
+        return { headSeq: meta?.head_seq ?? 0, editMode: "live_yjs" as const };
+      }
+      return this.#flushEditSession(
+        input.artifactId,
+        { type: "user", id: input.actorId, name: input.actorName },
+        label,
+      );
+    });
+  }
+
+  /** 60 s after the last editor leaves (or after 60 s without edits) the session flushes on its own. */
+  override async alarm(): Promise<void> {
+    await this.#serialized(async () => {
+      const meta = this.ctx.storage.sql
+        .exec<{ artifact_id: string; edit_mode: string }>("SELECT artifact_id, edit_mode FROM coord_meta WHERE id = 1")
+        .toArray()[0];
+      if (meta?.edit_mode !== "live_yjs") return;
+      const lastEdit = this.ctx.storage.sql
+        .exec<{ at: number | null }>("SELECT MAX(created_at) AS at FROM ephemeral_yjs_updates")
+        .toArray()[0]?.at;
+      const idleFor = Date.now() - (lastEdit ?? 0);
+      if (this.#editorSockets().length > 0 && idleFor < EDIT_IDLE_MS) {
+        await this.ctx.storage.setAlarm(Date.now() + EDIT_IDLE_MS - idleFor);
+        return;
+      }
+      const session = await this.ctx.storage.get<EditSessionInfo>("editSession");
+      const editor = session?.editors.at(-1);
+      await this.#flushEditSession(
+        meta.artifact_id,
+        editor ? { type: "user", id: editor.id, name: editor.name } : { type: "system", id: "system", name: "System" },
+        "Edit session flushed after 60 s idle",
+      );
+    });
+  }
+
+  async #flushEditSession(
+    artifactId: string,
+    actor: CommitInput["actor"],
+    label?: string,
+  ): Promise<{ headSeq: number; editMode: "readonly_comment" }> {
+    const doc = this.#loadEditDoc();
+    const [artifactRes, threadRes] = await this.env.DB.batch([
+      this.env.DB.prepare("SELECT * FROM artifacts WHERE id = ?").bind(artifactId),
+      this.env.DB.prepare("SELECT * FROM comment_threads WHERE artifact_id = ?").bind(artifactId),
+    ]);
+    const artifact = artifactRes?.results[0] as ArtifactRow | undefined;
+    if (!artifact) throw new Error("not_found");
+    let headSeq = artifact.head_seq;
+
+    if (doc) {
+      const before = await readContent(this.env, artifact);
+      const after = doc.getText(TEXT_NAME).toString();
+      if (after !== before) {
+        const rows = (threadRes?.results ?? []) as CommentThreadRow[];
+        const threads = rows.map((row) => {
+          const thread = toEngineThread(row);
+          if (row.status !== "open") return thread;
+          const live =
+            row.yjs_rel_start_b64 && row.yjs_rel_end_b64
+              ? absoluteAnchor(doc, row.yjs_rel_start_b64, row.yjs_rel_end_b64)
+              : null;
+          const anchor =
+            live && after.slice(live.start, live.end) === row.quote_exact
+              ? live
+              : findQuote(after, row.quote_exact, {
+                  prefix: row.quote_prefix,
+                  suffix: row.quote_suffix,
+                  near: live?.start ?? row.start_offset_utf16,
+                });
+          if (!anchor) return { ...thread, status: "orphaned" as const };
+          const { prefix, suffix } = quoteContext(after, anchor.start, anchor.end);
+          return {
+            ...thread,
+            start: anchor.start,
+            end: anchor.end,
+            quoteExact: after.slice(anchor.start, anchor.end),
+            quotePrefix: prefix,
+            quoteSuffix: suffix,
+            sectionHeading: sectionHeadingAt(after, anchor.start),
+          };
+        });
+        headSeq = await this.#commitHead({
+          artifact,
+          before,
+          after,
+          actor,
+          label: label ?? "Manual edit session",
+          threads,
+          resolvedIds: [],
+          reopenedIds: [],
+          replies: [],
+          splices: [],
+        });
+      }
+    }
+
+    await this.env.DB.batch([
+      this.env.DB.prepare("UPDATE artifacts SET edit_mode = 'readonly_comment' WHERE id = ?").bind(artifactId),
+      this.env.DB.prepare(
+        "UPDATE comment_threads SET yjs_rel_start_b64 = NULL, yjs_rel_end_b64 = NULL WHERE artifact_id = ?",
+      ).bind(artifactId),
+    ]);
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DELETE FROM ephemeral_yjs_updates");
+      this.ctx.storage.sql.exec(
+        "UPDATE coord_meta SET edit_mode = 'readonly_comment', head_seq = ?, active_yjs_editors = 0 WHERE id = 1",
+        headSeq,
+      );
+    });
+    this.#editDoc?.destroy();
+    this.#editDoc = null;
+    await this.ctx.storage.delete("editSession");
+    await this.ctx.storage.deleteAlarm();
+    for (const ws of this.#editorSockets()) ws.close(1000, "edit_session_closed");
+    await this.broadcastEvent({
+      type: "edit_mode_changed",
+      payload: { editMode: "readonly_comment", headSeq, actorName: actor.name },
+    });
+    if (headSeq !== artifact.head_seq) {
+      await this.broadcastEvent({
+        type: "artifact_patched",
+        payload: {
+          headSeq,
+          actorName: actor.name,
+          summaryLabel: label ?? "Manual edit session",
+          resolvedThreadIds: [],
+        },
+      });
+    }
+    return { headSeq, editMode: "readonly_comment" as const };
+  }
+
+  /** Agent PATCH during a live session merges straight into Y.Text; D1 catches up when the session flushes. */
+  async #applyPatchToEditSession(
+    artifact: ArtifactRow,
+    rows: CommentThreadRow[],
+    payload: AgentPatchPayload,
+  ): Promise<AgentPatchResult> {
+    const doc = this.#loadEditDoc();
+    if (!doc) throw new Error("edit_session_missing");
+    const text = doc.getText(TEXT_NAME);
+    const before = text.toString();
+    const threads = rows.map((row) => {
+      const live =
+        row.status === "open" && row.yjs_rel_start_b64 && row.yjs_rel_end_b64
+          ? absoluteAnchor(doc, row.yjs_rel_start_b64, row.yjs_rel_end_b64)
+          : null;
+      return live ? { ...toEngineThread(row), ...live } : toEngineThread(row);
+    });
+    const actions = payload.commentActions ?? [];
+    const resolvingIds = new Set(actions.filter((a) => a.resolve === true).map((a) => a.threadId));
+    let result: ReturnType<typeof applyOperations>;
+    try {
+      result = applyOperations(before, payload.operations, threads, { resolvingIds });
+    } catch (err) {
+      if (!(err instanceof PatchError)) throw err;
+      return {
+        success: false,
+        headSeq: artifact.head_seq,
+        appliedOps: 0,
+        resolvedThreadIds: [],
+        error: { code: err.code, details: toJson(err.details) },
+      };
+    }
+    doc.transact(() => {
+      for (const splice of result.splices) spliceText(text, splice.start, splice.end, splice.text);
+    }, "agent");
+
+    const now = Date.now();
+    const resolvedIds = [...resolvingIds].filter((id) => rows.find((r) => r.id === id)?.status === "open");
+    const authorType: AuthorType = payload.actorType;
+    await this.env.DB.batch([
+      ...resolvedIds.map((id) =>
+        this.env.DB.prepare(
+          `UPDATE comment_threads SET status = 'resolved', resolved_by = ?, resolved_in_seq = ?, resolved_at = ?,
+             updated_at = ? WHERE id = ?`,
+        ).bind(payload.actorId, artifact.head_seq + 1, now, now, id),
+      ),
+      ...actions
+        .filter((a) => a.replyMarkdown)
+        .map((a) =>
+          this.env.DB.prepare(
+            `INSERT INTO comment_messages (id, thread_id, artifact_id, author_type, author_id, author_name,
+               body_markdown, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).bind(
+            uuidv7(now),
+            a.threadId,
+            artifact.id,
+            authorType,
+            payload.actorId,
+            payload.actorName,
+            a.replyMarkdown ?? "",
+            now,
+            now,
+          ),
+        ),
+      this.env.DB.prepare(
+        `UPDATE artifacts SET open_comment_count =
+           (SELECT COUNT(*) FROM comment_threads WHERE artifact_id = ?1 AND status = 'open') WHERE id = ?1`,
+      ).bind(artifact.id),
+    ]);
+    const session = await this.ctx.storage.get<EditSessionInfo>("editSession");
+    if (session) await this.ctx.storage.put("editSession", { ...session, agentPatches: session.agentPatches + 1 });
+    await this.broadcastEvent({
+      type: "agent_status",
+      payload: {
+        state: "merged_into_edit_session",
+        actorName: payload.actorName,
+        summaryLabel: payload.summaryLabel ?? null,
+        headingPaths: payload.operations.map((op) => op.headingPath ?? null),
+        resolvedThreadIds: resolvedIds,
+      },
+    });
+    return {
+      success: true,
+      headSeq: artifact.head_seq,
+      appliedOps: payload.operations.length,
+      resolvedThreadIds: resolvedIds,
+      mergedIntoEditSession: true,
+    };
+  }
+
+  #editDoc: Y.Doc | null = null;
+
+  /** Returns the live Y.Doc, rebuilding it from `ephemeral_yjs_updates` after hibernation/eviction. */
+  #loadEditDoc(): Y.Doc | null {
+    if (this.#editDoc) return this.#editDoc;
+    const meta = this.ctx.storage.sql
+      .exec<{ edit_mode: string }>("SELECT edit_mode FROM coord_meta WHERE id = 1")
+      .toArray()[0];
+    if (meta?.edit_mode !== "live_yjs") return null;
+    const updates = this.ctx.storage.sql
+      .exec<{ update_blob: ArrayBuffer }>("SELECT update_blob FROM ephemeral_yjs_updates ORDER BY id")
+      .toArray();
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.mergeUpdates(updates.map((u) => new Uint8Array(u.update_blob))), "load");
+    this.#attachDoc(doc);
+    return doc;
+  }
+
+  #attachDoc(doc: Y.Doc): void {
+    this.#editDoc = doc;
+    doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin === "load") return;
+      this.ctx.storage.sql.exec(
+        "INSERT INTO ephemeral_yjs_updates (update_blob, created_at) VALUES (?, ?)",
+        update,
+        Date.now(),
+      );
+      const message = updateMessage(update);
+      for (const ws of this.#editorSockets()) if (ws !== origin) this.#send(ws, message);
+    });
+  }
+
+  #editorSockets(exclude?: WebSocket): WebSocket[] {
+    return this.ctx.getWebSockets("mode:yjs").filter((ws) => ws !== exclude && ws.readyState === WebSocket.OPEN);
+  }
+
+  #send(ws: WebSocket, data: string | Uint8Array): void {
+    try {
+      ws.send(data);
+    } catch {
+      // Closed socket.
+    }
   }
 
   async broadcastEvent(event: LiveEvent): Promise<{ deliveredCount: number }> {
@@ -663,7 +1064,26 @@ export class ArtifactCoordinator extends DurableObject<Env> {
    */
   async #viewersChanged(artifactId: string, closing?: WebSocket): Promise<void> {
     const open = this.#openSockets(closing);
-    const presence = JSON.stringify({ type: "presence", payload: { viewers: open.length } } satisfies LiveEvent);
+    const people = [
+      ...new Set(
+        open
+          .map((ws) => ws.deserializeAttachment() as SocketAttachment | null)
+          .map((a) => a?.userName)
+          .filter((name): name is string => !!name),
+      ),
+    ];
+    const editors = [
+      ...new Set(
+        open
+          .map((ws) => ws.deserializeAttachment() as SocketAttachment | null)
+          .filter((a) => a?.mode === "yjs")
+          .map((a) => a?.userName ?? "Someone"),
+      ),
+    ];
+    const presence = JSON.stringify({
+      type: "presence",
+      payload: { viewers: open.length, people, editors },
+    } satisfies LiveEvent);
     for (const ws of open) {
       try {
         ws.send(presence);

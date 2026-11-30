@@ -24,7 +24,14 @@ export async function readArtifactWithComments(
   const ws = c.get("workspace").id;
   const statusSql = status === "open" ? "AND status = 'open'" : "";
   const [artifact, threads, messages] = await db.batch([
-    db.prepare(`SELECT * FROM artifacts WHERE id = ${ARTIFACT_ID_SQL}`).bind(ws, key),
+    db
+      .prepare(
+        `SELECT a.*, COALESCE(u.display_name, t.name) AS updated_by_name,
+                CASE WHEN t.id IS NOT NULL THEN 'agent' ELSE 'user' END AS updated_by_type
+         FROM artifacts a LEFT JOIN users u ON u.id = a.updated_by LEFT JOIN agent_tokens t ON t.id = a.updated_by
+         WHERE a.id = ${ARTIFACT_ID_SQL}`,
+      )
+      .bind(ws, key),
     db
       .prepare(
         `SELECT * FROM comment_threads WHERE artifact_id = ${ARTIFACT_ID_SQL} ${statusSql}

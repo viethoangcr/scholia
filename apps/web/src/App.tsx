@@ -1,52 +1,44 @@
-import { useEffect, useState } from "react";
-
-type ApiStatus = "checking" | "online" | "offline";
-
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? "";
+import { useCallback, useEffect, useState } from "react";
+import { api, type Me } from "./api";
+import { EditSession } from "./pages/EditSession";
+import { History } from "./pages/History";
+import { Login } from "./pages/Login";
+import { PublicReader } from "./pages/PublicReader";
+import { Reader } from "./pages/Reader";
+import { Settings } from "./pages/Settings";
+import { WorkspaceHome } from "./pages/WorkspaceHome";
+import { match, navigate, usePath } from "./router";
 
 export function App() {
-  const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetch(`${API_BASE_URL}/health`, { signal: controller.signal })
-      .then((res) => setApiStatus(res.ok ? "online" : "offline"))
-      .catch(() => setApiStatus("offline"));
-
-    return () => controller.abort();
+  const path = usePath();
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const refreshMe = useCallback(() => {
+    api<Me>("/v1/me")
+      .then(setMe)
+      .catch(() => setMe(null));
   }, []);
+  useEffect(refreshMe, [refreshMe]);
 
-  return (
-    <main className="shell">
-      <header>
-        <p className="eyebrow">Artifact service</p>
-        <h1>Scholia</h1>
-        <p className="lede">Agents write. Humans comment. Agents resolve.</p>
-      </header>
+  const publicMatch = match("/p/:slug", path);
+  if (publicMatch?.slug) return <PublicReader slug={publicMatch.slug} />;
+  if (me === undefined) return <div className="center muted">Loading…</div>;
+  if (me === null || path.startsWith("/login")) return <Login onDone={refreshMe} signedIn={!!me} />;
 
-      <section className="card">
-        <h2>Scaffold ready</h2>
-        <ul>
-          <li>
-            Stateless reader &amp; comment API — <code>apps/api</code>
-          </li>
-          <li>
-            Read &amp; comment client — <code>apps/web</code>
-          </li>
-          <li>
-            MCP server for agents — <code>packages/mcp</code>
-          </li>
-          <li>
-            Design documents — <code>docs/specs</code>
-          </li>
-        </ul>
-      </section>
-
-      <footer>
-        <span className={`dot dot--${apiStatus}`} aria-hidden="true" />
-        API {apiStatus}
-      </footer>
-    </main>
-  );
+  const routes: [string, (p: Record<string, string>) => React.ReactNode][] = [
+    ["/w/:ws/a/:id/edit", (p) => <EditSession ws={p.ws ?? ""} id={p.id ?? ""} me={me} />],
+    ["/w/:ws/a/:id/history", (p) => <History ws={p.ws ?? ""} id={p.id ?? ""} />],
+    ["/w/:ws/a/:id", (p) => <Reader ws={p.ws ?? ""} id={p.id ?? ""} me={me} />],
+    ["/w/:ws/settings", (p) => <Settings ws={p.ws ?? ""} me={me} />],
+    ["/w/:ws", (p) => <WorkspaceHome ws={p.ws ?? ""} me={me} onWorkspacesChanged={refreshMe} />],
+  ];
+  for (const [pattern, render] of routes) {
+    const params = match(pattern, path);
+    if (params) return render(params);
+  }
+  const first = me.workspaces[0];
+  if (first) {
+    queueMicrotask(() => navigate(`/w/${first.slug}`, { replace: true }));
+    return null;
+  }
+  return <Login onDone={refreshMe} signedIn />;
 }

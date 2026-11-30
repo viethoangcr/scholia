@@ -86,6 +86,14 @@ describe("stateless artifacts & comments", () => {
     expect(list.artifacts[0]).toMatchObject({ id: artifact.id, updatedByType: "agent" });
   });
 
+  it("dedupes long slugs", async () => {
+    const { ws, agent } = await setup();
+    const title = "Artifact Service on Cloudflare — Agent-Native Architecture, the long edition";
+    const a = await createArtifact(agent, ws.slug, title, "x");
+    const b = await createArtifact(agent, ws.slug, title, "y");
+    expect(b.slug).toBe(`${a.slug}-2`);
+  });
+
   it("creates comments by exact UTF-16 offsets, rejects stale or mismatched anchors", async () => {
     const { owner, ws, artifact } = await setup();
     const quote = "stored in object storage";

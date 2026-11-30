@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { type AppEnv, requireRole } from "../auth";
+import { type AppEnv, hasRole, requireRole } from "../auth";
 import { readContent } from "../content";
 import { artifactDto, groupMessages, revisionDto, threadDto } from "../dto";
 import type { ArtifactRow, RevisionRow } from "../env";
@@ -21,6 +21,11 @@ const createArtifactSchema = z.object({
 });
 
 const shareSchema = z.object({ isPublic: z.boolean() });
+
+const editModeSchema = z.object({
+  mode: z.enum(["live_yjs", "readonly_comment"]),
+  label: z.string().trim().max(200).optional(),
+});
 
 const patchSchema = z.object({
   baseSeq: z.number().int().positive(),
@@ -50,8 +55,11 @@ const patchSchema = z.object({
 
 async function uniqueSlug(db: D1Database, workspaceId: string, base: string): Promise<string> {
   const { results } = await db
-    .prepare("SELECT slug FROM artifacts WHERE workspace_id = ? AND (slug = ? OR slug LIKE ? || '-%')")
-    .bind(workspaceId, base, base)
+    // substr instead of LIKE: D1 rejects LIKE patterns longer than 50 bytes.
+    .prepare(
+      "SELECT slug FROM artifacts WHERE workspace_id = ?1 AND (slug = ?2 OR substr(slug, 1, length(?2) + 1) = ?2 || '-')",
+    )
+    .bind(workspaceId, base)
     .all<{ slug: string }>();
   const taken = new Set(results.map((r) => r.slug));
   if (!taken.has(base)) return base;
@@ -132,8 +140,12 @@ export const artifactRoutes = new Hono<AppEnv>()
               })),
           )
         : undefined;
+    const { updated_by_name, updated_by_type } = artifact as typeof artifact & {
+      updated_by_name?: string;
+      updated_by_type?: string;
+    };
     return c.json({
-      artifact: artifactDto(artifact),
+      artifact: { ...artifactDto(artifact), updatedByName: updated_by_name, updatedByType: updated_by_type },
       urls: artifactUrls(c, artifact),
       contentMarkdown,
       annotatedMarkdown,
@@ -162,6 +174,12 @@ export const artifactRoutes = new Hono<AppEnv>()
     const role = c.get("role");
     const target = new URL("https://coordinator/ws");
     target.searchParams.set("artifactId", artifact.id);
+    if (c.req.query("mode") === "yjs") {
+      // Yjs sync sockets are for human editors of a live session only.
+      if (actor?.type !== "user" || !hasRole(role, "editor")) throw new HttpError(403, "forbidden");
+      if (artifact.edit_mode !== "live_yjs") throw new HttpError(409, "not_in_edit_mode");
+      target.searchParams.set("mode", "yjs");
+    }
     if (actor && role) {
       target.searchParams.set("access", "member");
       if (actor.type === "user") {
@@ -193,6 +211,20 @@ export const artifactRoutes = new Hono<AppEnv>()
       const status = result.error.code === "not_found" ? 404 : result.error.code === "invalid_base_seq" ? 409 : 422;
       return c.json({ error: result.error.code, ...result.error.details, headSeq: result.headSeq }, status);
     }
+    return c.json(result);
+  })
+  // Opt-in manual editing: the only human path that wakes the DO (spec §4.4).
+  .post("/:id/edit-mode", requireRole("editor", { humanOnly: true }), async (c) => {
+    const { mode, label } = await parseJson(c, editModeSchema);
+    const actor = c.get("actor");
+    if (!actor) throw new HttpError(401, "unauthorized");
+    const artifact = await findArtifact(c);
+    const stub = c.env.ARTIFACT_COORDINATOR.getByName(artifact.id);
+    const input = { artifactId: artifact.id, actorId: actor.id, actorName: actor.name };
+    const result =
+      mode === "live_yjs"
+        ? await stub.enterInteractiveEditMode(input)
+        : await stub.flushInteractiveEditMode(input, label);
     return c.json(result);
   })
   .get("/:id/revisions", requireRole("viewer"), async (c) => {
