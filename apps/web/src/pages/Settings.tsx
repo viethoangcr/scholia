@@ -47,7 +47,8 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
     }
   }
 
-  const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8787";
+  // Same-origin deploys (and the Vite dev proxy) serve the API from the page's own origin.
+  const apiUrl = import.meta.env.VITE_API_URL || window.location.origin;
   const active = tokens.filter((t) => !t.revokedAt);
 
   return (
@@ -182,6 +183,23 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
                   </td>
                   <td>
                     <Badge tone={m.role === "owner" || m.role === "editor" ? "blue" : "amber"}>{m.role}</Badge>
+                  </td>
+                  <td className="end">
+                    {role === "owner" && m.id !== me.user.id ? (
+                      <button
+                        type="button"
+                        className="button danger"
+                        onClick={() =>
+                          void api(`/v1/workspaces/${ws}/members/${m.id}`, { method: "DELETE" })
+                            .then(load)
+                            .catch((err: unknown) =>
+                              setError(err instanceof ApiError ? err.code.replaceAll("_", " ") : String(err)),
+                            )
+                        }
+                      >
+                        Remove
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ))}

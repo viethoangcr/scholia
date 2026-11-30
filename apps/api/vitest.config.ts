@@ -8,6 +8,7 @@ export default defineConfig({
       miniflare: {
         bindings: {
           JWT_SECRET: "test-only-secret",
+          REVISION_ARCHIVE_AFTER_SECONDS: "0",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
       },

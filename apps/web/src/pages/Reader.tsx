@@ -1,5 +1,16 @@
-import { Check, Copy, History as HistoryIcon, MessageSquare, Pencil, Share2, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  History as HistoryIcon,
+  MessageSquare,
+  Pencil,
+  Share2,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   type ArtifactResponse,
@@ -17,7 +28,8 @@ import { outline } from "../reader/pipeline";
 import { type SourceSelection, selectionToSource } from "../reader/selection";
 import { Link, navigate } from "../router";
 import { Avatar, Badge, formatBytes, timeAgo } from "../ui";
-import { SharePopover } from "./SharePopover";
+
+const SharePopover = lazy(() => import("./SharePopover").then((m) => ({ default: m.SharePopover })));
 
 type Tab = "open" | "resolved" | "all";
 
@@ -151,7 +163,9 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
               <Share2 size={16} /> Share
             </button>
             {sharing ? (
-              <SharePopover ws={ws} data={data} onClose={() => setSharing(false)} onChanged={() => void load()} />
+              <Suspense fallback={null}>
+                <SharePopover ws={ws} data={data} onClose={() => setSharing(false)} onChanged={() => void load()} />
+              </Suspense>
             ) : null}
           </span>
           <button type="button" className="button ghost sheet-toggle" onClick={() => setSheetOpen(true)}>
@@ -279,14 +293,19 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
         </article>
 
         <aside className={`comment-rail ${sheetOpen ? "sheet-open" : ""}`}>
-          <button
-            type="button"
-            className="sheet-close icon-button"
-            onClick={() => setSheetOpen(false)}
-            aria-label="Close comments"
-          >
-            <X size={18} />
-          </button>
+          <SheetNav
+            threads={openThreads}
+            activeId={activeThread}
+            onSelect={(threadId) => {
+              setActiveThread(threadId);
+              setTab("open");
+              docRef.current
+                ?.querySelector(`mark[data-thread-id~="${threadId}"]`)
+                ?.scrollIntoView({ behavior: "smooth", block: "center" });
+              document.getElementById(`thread-${threadId}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }}
+            onClose={() => setSheetOpen(false)}
+          />
           <HandOff ws={ws} artifact={artifact.slug} count={openThreads.length} />
           <div className="segmented">
             <button type="button" aria-pressed={tab === "open"} onClick={() => setTab("open")}>
@@ -359,6 +378,56 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
           <Link href={`/w/${ws}/a/${id}/history`}>View diff</Link>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Mobile comment sheet header: "Comment 1 of N" with previous/next arrows (UI 07). */
+function SheetNav({
+  threads,
+  activeId,
+  onSelect,
+  onClose,
+}: {
+  threads: Thread[];
+  activeId: string | null;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+}) {
+  const index = Math.max(
+    0,
+    threads.findIndex((t) => t.id === activeId),
+  );
+  const go = (delta: number) => {
+    const next = threads[(index + delta + threads.length) % threads.length];
+    if (next) onSelect(next.id);
+  };
+  return (
+    <div className="sheet-nav">
+      <strong>{threads.length ? `Comment ${index + 1} of ${threads.length}` : "No open comments"}</strong>
+      <span className="row">
+        <button
+          type="button"
+          className="button"
+          aria-label="Previous comment"
+          disabled={threads.length < 2}
+          onClick={() => go(-1)}
+        >
+          <ChevronUp size={18} />
+        </button>
+        <button
+          type="button"
+          className="button"
+          aria-label="Next comment"
+          disabled={threads.length < 2}
+          onClick={() => go(1)}
+        >
+          <ChevronDown size={18} />
+        </button>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Close comments">
+          <X size={18} />
+        </button>
+      </span>
     </div>
   );
 }

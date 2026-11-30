@@ -19,12 +19,16 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
   const [editors, setEditors] = useState<string[]>([me.user.displayName]);
   const [merged, setMerged] = useState<{ actorName: string; label: string | null; heading: string | null }[]>([]);
   const [finishing, setFinishing] = useState(false);
+  const [inTable, setInTable] = useState(false);
+  const loaded = data !== null;
 
   useEffect(() => {
     api<ArtifactResponse>(path).then(setData);
   }, [path]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mount once per artifact after the first load, not on refetch
   useEffect(() => {
+    if (!loaded || !data) return;
     let cancelled = false;
     // Ensure the session is live (idempotent), then lazy-load the editor bundle.
     post(`${path}/edit-mode`, { mode: "live_yjs" })
@@ -36,6 +40,11 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
           url: wsUrl(`${path}/ws?mode=yjs`),
           userName: me.user.displayName,
           uploadImage: (file) => uploadImage(ws, id, file),
+          baseMarkdown: data.contentMarkdown,
+          anchors: data.comments
+            .filter((t) => t.status === "open")
+            .map((t) => ({ id: t.id, start: t.startOffsetUtf16, end: t.endOffsetUtf16, quote: t.quoteExact })),
+          onTableContext: setInTable,
           onStatus: (s, reason) => {
             setStatus(s);
             if (s === "closed" && reason === "edit_session_closed") navigate(`/w/${ws}/a/${id}`);
@@ -61,7 +70,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
       editor.current?.destroy();
       editor.current = null;
     };
-  }, [path, ws, id, me.user.displayName]);
+  }, [path, ws, id, me.user.displayName, loaded]);
 
   useLiveEvents(`${path}/ws`, (event) => {
     if (event.type === "presence") {
@@ -123,6 +132,20 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
             <Icon size={16} />
           </button>
         ))}
+        {inTable ? (
+          <span className="table-tools">
+            <button type="button" className="button small-button" onClick={() => editor.current?.run("table-row")}>
+              + Row
+            </button>
+            <button type="button" className="button small-button" onClick={() => editor.current?.run("table-column")}>
+              + Column
+            </button>
+            <button type="button" className="button small-button" onClick={() => editor.current?.run("table-format")}>
+              Format table
+            </button>
+            <span className="muted small">Tab moves between cells</span>
+          </span>
+        ) : null}
         <span className="muted small push-right">
           Type <kbd>/</kbd> for blocks · ⌘Z undoes only your changes
         </span>

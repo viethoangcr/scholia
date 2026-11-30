@@ -1,8 +1,8 @@
 import { Check, ChevronLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { type ArtifactResponse, api, artifactPath, type Revision, type RevisionPayload } from "../api";
+import { ApiError, type ArtifactResponse, api, artifactPath, post, type Revision, type RevisionPayload } from "../api";
 import { MarkdownView } from "../reader/MarkdownView";
-import { Link } from "../router";
+import { Link, navigate } from "../router";
 import { Badge, timeAgo } from "../ui";
 
 type Who = "everyone" | "agent" | "user";
@@ -51,6 +51,25 @@ export function History({ ws, id }: { ws: string; id: string }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [payload, setPayload] = useState<RevisionPayload | null>(null);
   const [view, setView] = useState<"diff" | "rendered">("diff");
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const headSeq = artifact?.artifact.headSeq;
+
+  async function restore(seq: number) {
+    setRestoring(true);
+    setError(null);
+    try {
+      await post(`${path}/revisions/${seq}/restore`, {});
+      navigate(`/w/${ws}/a/${id}`);
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.code === "edit_in_progress"
+          ? "Finish the manual edit session first."
+          : String(err),
+      );
+      setRestoring(false);
+    }
+  }
 
   useEffect(() => {
     api<{ revisions: Revision[] }>(`${path}/revisions`).then((r) => {
@@ -118,9 +137,28 @@ export function History({ ws, id }: { ws: string; id: string }) {
         {payload ? (
           <div className="revision-detail">
             <section className="card">
-              <div className="mono small muted">
-                seq {payload.parentSeq} → {payload.seq} · {timeAgo(payload.createdAt)}
+              <div className="row between wrap">
+                <div className="mono small muted">
+                  seq {payload.parentSeq} → {payload.seq} · {timeAgo(payload.createdAt)}
+                  {payload.storageTier === "r2" ? " · archived in R2" : ""}
+                </div>
+                <div className="row">
+                  <button type="button" className="button" onClick={() => setView("rendered")}>
+                    View this version
+                  </button>
+                  {headSeq && payload.seq < headSeq ? (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={restoring}
+                      onClick={() => void restore(payload.seq)}
+                    >
+                      {restoring ? "Restoring…" : `Restore as seq ${headSeq + 1}`}
+                    </button>
+                  ) : null}
+                </div>
               </div>
+              {error ? <p className="error small">{error}</p> : null}
               <h2>{payload.label ?? "Update"}</h2>
               <p className="muted small">
                 by {payload.authorName}

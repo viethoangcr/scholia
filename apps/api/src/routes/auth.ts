@@ -1,7 +1,16 @@
 import { Hono } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
-import { type AppContext, type AppEnv, issueSession, requireUser, SESSION_COOKIE, SESSION_TTL_SECONDS } from "../auth";
+import {
+  type AppContext,
+  type AppEnv,
+  allowedOrigins,
+  issueSession,
+  requireUser,
+  SESSION_COOKIE,
+  SESSION_TTL_SECONDS,
+  sessionSameSite,
+} from "../auth";
 import type { UserRow } from "../env";
 import { HttpError, parseJson } from "../http";
 import { hashPassword, verifyPassword } from "../lib/crypto";
@@ -21,8 +30,7 @@ async function startSession(c: AppContext, user: Pick<UserRow, "id" | "display_n
     httpOnly: true,
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
-    // Cross-site (Pages -> Worker) needs SameSite=None over HTTPS; local dev stays Lax over HTTP.
-    sameSite: secure ? "None" : "Lax",
+    sameSite: sessionSameSite(c.req.url, allowedOrigins(c.env)),
     secure,
   });
   return { id: user.id, email: user.email, displayName: user.display_name };

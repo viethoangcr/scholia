@@ -60,6 +60,7 @@ export async function createToken(session: Session, ws: string, role = "editor",
 export interface ArtifactBody {
   artifact: {
     id: string;
+    workspaceId: string;
     slug: string;
     headSeq: number;
     openCommentCount: number;

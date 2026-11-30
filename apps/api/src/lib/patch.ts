@@ -143,16 +143,69 @@ export function applyOperations(
   threads: EngineThread[],
   options: { resolvingIds?: Set<string>; foreignChanges?: Range[] } = {},
 ): EngineResult {
+  return runSplices(
+    original,
+    operations.map((op) => ({
+      op,
+      resolve: (markdown: string, current: EngineThread[]) => resolveOperation(markdown, op, current),
+    })),
+    threads,
+    options,
+  );
+}
+
+/**
+ * Minimal line-level splices turning `current` into `target`, in descending order so each splice is
+ * expressed in coordinates that earlier (later-in-text) splices have not moved.
+ */
+export function diffSplices(current: string, target: string): Splice[] {
+  const splices: Splice[] = [];
+  let pos = 0;
+  let pending: Splice | null = null;
+  for (const part of diffLines(current, target)) {
+    if (part.added || part.removed) {
+      pending ??= { start: pos, end: pos, text: "" };
+      if (part.removed) {
+        pending.end += part.value.length;
+        pos += part.value.length;
+      } else {
+        pending.text += part.value;
+      }
+    } else {
+      if (pending) splices.push(pending);
+      pending = null;
+      pos += part.value.length;
+    }
+  }
+  if (pending) splices.push(pending);
+  return splices.reverse();
+}
+
+/** Applies a whole-document replacement (e.g. a restore) as minimal splices so untouched anchors survive. */
+export function applyDiff(original: string, target: string, threads: EngineThread[]): EngineResult {
+  return runSplices(
+    original,
+    diffSplices(original, target).map((splice) => ({ resolve: () => splice })),
+    threads,
+  );
+}
+
+function runSplices(
+  original: string,
+  steps: { op?: AgentPatchOperation; resolve: (markdown: string, threads: EngineThread[]) => Splice }[],
+  threads: EngineThread[],
+  options: { resolvingIds?: Set<string>; foreignChanges?: Range[] } = {},
+): EngineResult {
   let markdown = original;
   let current = threads.map((t) => ({ ...t }));
   let foreign = options.foreignChanges ?? [];
   const splices: Splice[] = [];
   const orphaned = new Set<string>();
 
-  for (const op of operations) {
-    const splice = resolveOperation(markdown, op, current);
+  for (const step of steps) {
+    const splice = step.resolve(markdown, current);
     const clash = foreign.find((range) => overlaps(splice, range));
-    if (clash) throw new PatchError("conflict", { op, overlaps: clash });
+    if (clash) throw new PatchError("conflict", { op: step.op, overlaps: clash });
 
     markdown = applySplice(markdown, splice);
     splices.push(splice);

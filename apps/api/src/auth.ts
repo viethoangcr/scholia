@@ -51,6 +51,17 @@ export function allowedOrigins(env: Env): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Lax when every allowed web origin is the API's own origin (same-origin deploy, or plain-HTTP dev):
+ * the browser then never needs the cookie cross-site, and Lax adds CSRF defence in depth. A separate
+ * web host (Pages -> Worker) needs SameSite=None, which browsers only accept with Secure.
+ */
+export function sessionSameSite(requestUrl: string, origins: string[]): "Lax" | "None" {
+  const url = new URL(requestUrl);
+  if (url.protocol !== "https:") return "Lax";
+  return origins.every((origin) => origin === url.origin) ? "Lax" : "None";
+}
+
 /** Resolves the caller from an agent Bearer token or a local JWT session cookie. */
 export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.set("actor", null);

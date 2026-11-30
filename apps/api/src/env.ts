@@ -7,6 +7,8 @@ export interface Env {
   /** HS256 secret for local JWT session cookies (`.dev.vars` locally, `wrangler secret` in production). */
   JWT_SECRET?: string;
   ALLOWED_ORIGIN?: string;
+  /** Optional override of the 7-day revision archival age (seconds). */
+  REVISION_ARCHIVE_AFTER_SECONDS?: string;
 }
 
 declare global {

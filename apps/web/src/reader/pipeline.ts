@@ -1,10 +1,9 @@
 import type { Element, ElementContent, Root as HastRoot, Properties, Text } from "hast";
 import type { Blockquote, Root as MdastRoot, Text as MdText, Paragraph } from "mdast";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import remarkParse from "remark-parse";
-import remarkRehype from "remark-rehype";
-import { unified } from "unified";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { toHast } from "mdast-util-to-hast";
+import { gfm } from "micromark-extension-gfm";
 import { visit } from "unist-util-visit";
 
 export interface HighlightRange {
@@ -55,7 +54,45 @@ export function remarkCallouts() {
   };
 }
 
-const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkCallouts).use(remarkRehype);
+interface SyntaxExtension {
+  micromark: ReturnType<typeof gfm>;
+  fromMarkdown: ReturnType<typeof gfmFromMarkdown>;
+}
+
+// Parse-only syntax: remark-gfm/remark-math (and unified/vfile) would also ship Markdown serializers the reader never
+// uses, so the default bundle calls micromark + mdast-util-to-hast directly.
+const GFM: SyntaxExtension = { micromark: gfm(), fromMarkdown: gfmFromMarkdown() };
+let syntax: SyntaxExtension[] = [GFM];
+let mathReady = false;
+
+function parse(source: string): MdastRoot {
+  const tree = fromMarkdown(source, {
+    extensions: syntax.map((e) => e.micromark),
+    mdastExtensions: syntax.flatMap((e) => e.fromMarkdown),
+  });
+  remarkCallouts()(tree);
+  return tree;
+}
+
+/** `$` delimiters are the only trigger for the (lazy) math syntax. */
+export function needsMath(source: string): boolean {
+  return source.includes("$");
+}
+
+export function mathLoaded(): boolean {
+  return mathReady;
+}
+
+/** Loads the math syntax on demand (only documents containing `$` pay for it). */
+export async function loadMath(): Promise<void> {
+  if (mathReady) return;
+  const [{ math }, { mathFromMarkdown }] = await Promise.all([
+    import("micromark-extension-math"),
+    import("mdast-util-math"),
+  ]);
+  syntax = [GFM, { micromark: math(), fromMarkdown: [mathFromMarkdown()] }];
+  mathReady = true;
+}
 
 /** Elements whose text is rendered by a dedicated component (code, math) and must stay intact. */
 function isAtomic(element: Element): boolean {
@@ -150,7 +187,7 @@ export function annotateOffsets(tree: HastRoot, source: string, highlights: High
 }
 
 export function markdownToHast(source: string, highlights: HighlightRange[] = []): HastRoot {
-  const tree = processor.runSync(processor.parse(source)) as HastRoot;
+  const tree = toHast(parse(source)) as HastRoot;
   annotateOffsets(tree, source, highlights);
   return tree;
 }
@@ -163,7 +200,7 @@ export interface OutlineItem {
 
 /** ATX headings for the outline, with their source offsets. */
 export function outline(source: string): OutlineItem[] {
-  const tree = processor.parse(source);
+  const tree = parse(source);
   const items: OutlineItem[] = [];
   visit(tree, "heading", (node) => {
     const text = node.children

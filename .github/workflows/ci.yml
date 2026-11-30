@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: ${{ vars.API_URL }}
+      url: ${{ vars.WEB_URL || vars.API_URL }}
     permissions:
       contents: read
     env:
@@ -110,8 +110,15 @@ jobs:
       CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
       CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
       CLOUDFLARE_CUSTOM_DOMAIN: ${{ secrets.CLOUDFLARE_CUSTOM_DOMAIN }}
+      # Same-origin topology: the Worker takes <host>/v1/* and <host>/health, Pages serves the rest of <host>.
+      CLOUDFLARE_ROUTE_HOST: ${{ vars.CLOUDFLARE_ROUTE_HOST }}
+      CLOUDFLARE_ZONE_NAME: ${{ vars.CLOUDFLARE_ZONE_NAME }}
+      CLOUDFLARE_PAGES_DOMAIN: ${{ vars.CLOUDFLARE_PAGES_DOMAIN }}
       VITE_API_URL: ${{ vars.API_URL }}
       WEB_URL: ${{ vars.WEB_URL }}
+      # Preferred over WEB_URL by scripts/cf-deploy-config.mjs for the Worker's CORS/CSRF allowlist.
+      ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
       IS_MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
     steps:
       - uses: actions/checkout@v7
@@ -150,19 +157,31 @@ jobs:
         run: |
           set -euo pipefail
           pnpm cf:config
+          # The R2 binding must exist before deploy; no-op when the bucket is already there.
+          node scripts/cf-provision.mjs r2-bucket
           DB_NAME="${CLOUDFLARE_D1_DATABASE_NAME:-scholia}"
           pnpm --filter @scholia/api exec wrangler d1 migrations apply "$DB_NAME" --remote --config wrangler.deploy.json
           pnpm --filter @scholia/api exec wrangler deploy --config wrangler.deploy.json
+          # Session signing key; piped via stdin so the value never appears in logs.
+          if [ -n "${JWT_SECRET:-}" ]; then
+            printf '%s' "$JWT_SECRET" | pnpm --filter @scholia/api exec wrangler secret put JWT_SECRET --config wrangler.deploy.json
+          else
+            echo "::warning::JWT_SECRET is not set in the 'production' environment; local auth will fail until it is."
+          fi
 
       - name: Build and deploy web to Cloudflare Pages
         if: steps.preflight.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          if [ -z "${VITE_API_URL:-}" ]; then
-            echo "::warning::API_URL variable is empty; the Pages build will call the Pages origin instead of the API Worker."
+          if [ -z "${VITE_API_URL:-}" ] && [ -z "${CLOUDFLARE_ROUTE_HOST:-}" ]; then
+            echo "::warning::API_URL and CLOUDFLARE_ROUTE_HOST are both empty; the web app will call its own origin, which has no API."
           fi
 
           pnpm --filter @scholia/web build
           PROJECT="${CLOUDFLARE_PAGES_PROJECT:-scholia-web}"
           pnpm --filter @scholia/web exec wrangler pages project create "$PROJECT" --production-branch main >/dev/null 2>&1 || true
           pnpm --filter @scholia/web exec wrangler pages deploy dist --project-name "$PROJECT" --branch main
+          # Attach the web host to Pages (+ proxied CNAME); no-op once in place.
+          if [ -n "${CLOUDFLARE_PAGES_DOMAIN:-}" ]; then
+            CLOUDFLARE_PAGES_PROJECT="$PROJECT" node scripts/cf-provision.mjs pages-domain
+          fi
