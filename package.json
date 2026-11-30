@@ -6,13 +6,20 @@
     "node": ">=26"
   },
   "scripts": {
-    "dev": "pnpm -r --parallel dev",
+    "dev": "pnpm --filter @scholia/api --filter @scholia/web --parallel dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "pnpm -r test",
     "deploy:api": "pnpm cf:config && pnpm --filter @scholia/api db:migrate:remote && pnpm --filter @scholia/api exec wrangler deploy --config wrangler.deploy.json",
     "deploy:web": "pnpm --filter @scholia/web deploy",
     "cf:config": "node scripts/cf-deploy-config.mjs",
     "db:migrate": "pnpm --filter @scholia/api db:migrate:local",
     "db:migrate:remote": "pnpm cf:config && pnpm --filter @scholia/api db:migrate:remote"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "vitest": "^5.1.2"
   }
 }

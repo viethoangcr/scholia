@@ -39,7 +39,7 @@ pnpm cf:config           # generate deploy config (needs CLOUDFLARE_D1_DATABASE_
 
 ## Git and CI
 
-- `main` is protected: open a PR, pass the `verify` check (typecheck, build, local D1 migrations, secret/config guardrails, `pnpm audit --prod`). Direct pushes are rejected; history is linear (squash or rebase only).
+- `main` is protected: open a PR, pass the `verify` check (lint, typecheck, test, build, local D1 migrations, secret/config guardrails, `pnpm audit --prod`). Direct pushes are rejected; history is linear (squash or rebase only).
 - `.github/workflows/ci.yml` also deploys Worker + Pages from `main` via the `production` environment (manual approval required; skips when Cloudflare secrets are absent).
 - Dependabot runs weekly; keep dependencies on latest stable.
 - Never commit `.env`, `.dev.vars`, `apps/api/wrangler.deploy.json`, or real Cloudflare account/D1 IDs.
@@ -47,5 +47,5 @@ pnpm cf:config           # generate deploy config (needs CLOUDFLARE_D1_DATABASE_
 ## Conventions
 
 - Keep changes minimal, typed, and consistent with existing patterns; no `any` without a comment.
-- Prefer small pure helpers for offset math, Markdown annotation, and validation so they stay testable; no test runner is configured yet.
+- Prefer small pure helpers for offset math, Markdown annotation, and validation so they stay testable (`pnpm test` runs Vitest, with `@cloudflare/vitest-plugin` for Workers/DO in `apps/api`).
 - Follow the milestone order in the spec: stateless API → DO patch engine → MCP + R2 → dual-mode client.

@@ -4,6 +4,16 @@ export interface Env {
   DB: D1Database;
   ASSETS_BUCKET: R2Bucket;
   ARTIFACT_COORDINATOR: DurableObjectNamespace<ArtifactCoordinator>;
+  ALLOWED_ORIGIN?: string;
+}
+
+declare global {
+  namespace Cloudflare {
+    interface GlobalProps {
+      mainModule: typeof import("./index");
+      durableNamespaces: "ArtifactCoordinator";
+    }
+  }
 }
 
 export interface ArtifactRow {

@@ -36,7 +36,7 @@ Provision Cloudflare resources:
 ```bash
 npx wrangler d1 create scholia
 npx wrangler r2 bucket create scholia-assets
-# then put the returned database_id into apps/api/wrangler.jsonc (or .env)
+# then put the returned database_id into .env (keep the placeholder in apps/api/wrangler.jsonc)
 ```
 
 ```bash
@@ -46,32 +46,35 @@ pnpm dev                 # api on :8787, web on :5173
 
 ## Commands
 
-| Command | Description |
-| --- | --- |
-| `pnpm dev` | Run API and web dev servers |
-| `pnpm typecheck` | Type-check all packages |
-| `pnpm build` | Build API (dry-run), web, and MCP |
-| `pnpm cf:config` | Generate `apps/api/wrangler.deploy.json` from `.env` |
-| `pnpm deploy:api` | Apply remote migrations and deploy the Worker |
-| `pnpm deploy:web` | Build and deploy web to Cloudflare Pages |
-| `pnpm db:migrate` | Apply D1 migrations locally |
-| `pnpm db:migrate:remote` | Apply D1 migrations to production |
+| Command                  | Description                                          |
+| ------------------------ | ---------------------------------------------------- |
+| `pnpm dev`               | Run API and web dev servers                          |
+| `pnpm lint`              | Lint and check formatting with Biome                 |
+| `pnpm format`            | Auto-format with Biome                               |
+| `pnpm typecheck`         | Type-check all packages                              |
+| `pnpm test`              | Run tests across all packages                        |
+| `pnpm build`             | Build API (dry-run), web, and MCP                    |
+| `pnpm cf:config`         | Generate `apps/api/wrangler.deploy.json` from `.env` |
+| `pnpm deploy:api`        | Apply remote migrations and deploy the Worker        |
+| `pnpm deploy:web`        | Build and deploy web to Cloudflare Pages             |
+| `pnpm db:migrate`        | Apply D1 migrations locally                          |
+| `pnpm db:migrate:remote` | Apply D1 migrations to production                    |
 
 ## GitHub Actions
 
 `.github/workflows/ci.yml` runs typecheck, build, local migrations, guardrails, and an audit on every PR and push to `main`. Deploys run from `main` only when the secrets below exist in the `production` environment.
 
-| Kind | Name | Purpose |
-| --- | --- | --- |
-| Secret | `CLOUDFLARE_API_TOKEN` | Wrangler token (Workers + Pages + D1 + R2) |
-| Secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account |
-| Secret | `CLOUDFLARE_D1_DATABASE_ID` | Real D1 UUID (kept out of git) |
-| Secret | `CLOUDFLARE_CUSTOM_DOMAIN` | Optional API hostname |
-| Variable | `CLOUDFLARE_D1_DATABASE_NAME` | Defaults to `scholia` |
-| Variable | `CLOUDFLARE_WORKER_NAME` | Defaults to `scholia-api` |
-| Variable | `CLOUDFLARE_PAGES_PROJECT` | Defaults to `scholia-web` |
-| Variable | `API_URL` | Public URL of the API Worker (used as `VITE_API_URL`) |
-| Variable | `WEB_URL` | Public URL of the Pages site |
+| Kind     | Name                          | Purpose                                               |
+| -------- | ----------------------------- | ----------------------------------------------------- |
+| Secret   | `CLOUDFLARE_API_TOKEN`        | Wrangler token (Workers + Pages + D1 + R2)            |
+| Secret   | `CLOUDFLARE_ACCOUNT_ID`       | Cloudflare account                                    |
+| Secret   | `CLOUDFLARE_D1_DATABASE_ID`   | Real D1 UUID (kept out of git)                        |
+| Secret   | `CLOUDFLARE_CUSTOM_DOMAIN`    | Optional API hostname                                 |
+| Variable | `CLOUDFLARE_D1_DATABASE_NAME` | Defaults to `scholia`                                 |
+| Variable | `CLOUDFLARE_WORKER_NAME`      | Defaults to `scholia-api`                             |
+| Variable | `CLOUDFLARE_PAGES_PROJECT`    | Defaults to `scholia-web`                             |
+| Variable | `API_URL`                     | Public URL of the API Worker (used as `VITE_API_URL`) |
+| Variable | `WEB_URL`                     | Public URL of the Pages site                          |
 
 Without secrets, deploy jobs log a notice and skip. The committed `apps/api/wrangler.jsonc` keeps the placeholder D1 id; `pnpm cf:config` injects the real one at deploy time.
 
