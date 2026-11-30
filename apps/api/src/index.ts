@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { type AppEnv, allowedOrigins, authenticate } from "./auth";
 import { HttpError } from "./http";
+import { assetRoutes } from "./routes/assets";
 import { authRoutes, meRoutes } from "./routes/auth";
 import { publicRoutes } from "./routes/public";
 import { createWorkspaceRoute, workspaceRoutes } from "./routes/workspaces";
@@ -24,6 +25,7 @@ app.use("/v1/*", authenticate);
 app.route("/v1/auth", authRoutes);
 app.route("/v1/me", meRoutes);
 app.route("/v1/public", publicRoutes);
+app.route("/v1/assets", assetRoutes);
 app.route("/v1/workspaces", createWorkspaceRoute);
 app.route("/v1/workspaces/:ws", workspaceRoutes);
 

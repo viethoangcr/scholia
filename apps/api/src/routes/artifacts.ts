@@ -8,6 +8,7 @@ import { HttpError, parseJson } from "../http";
 import { annotateMarkdown } from "../lib/annotate";
 import { randomString, slugify, uuidv7 } from "../lib/ids";
 import { artifactUrls, findArtifact, readArtifactWithComments } from "../repo";
+import { artifactAssetRoutes } from "./assets";
 import { commentRoutes } from "./comments";
 
 const MAX_MARKDOWN_CHARS = 8_000_000;
@@ -234,4 +235,5 @@ export const artifactRoutes = new Hono<AppEnv>()
       },
     });
   })
-  .route("/:id/comments", commentRoutes);
+  .route("/:id/comments", commentRoutes)
+  .route("/:id/assets", artifactAssetRoutes);

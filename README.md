@@ -40,9 +40,12 @@ npx wrangler r2 bucket create scholia-assets
 ```
 
 ```bash
+cp apps/api/.dev.vars.example apps/api/.dev.vars   # set JWT_SECRET (openssl rand -hex 32)
 pnpm db:migrate          # apply D1 schema locally
 pnpm dev                 # api on :8787, web on :5173
 ```
+
+In production set the session secret once with `npx wrangler secret put JWT_SECRET --config apps/api/wrangler.deploy.json`.
 
 ## Commands
 
@@ -80,11 +83,16 @@ Without secrets, deploy jobs log a notice and skip. The committed `apps/api/wran
 
 ## MCP server
 
+Create an agent token under **Agents & members** (shown once), then:
+
 ```bash
-SCHOLIA_API_URL=http://localhost:8787 SCHOLIA_TOKEN=<agent-token> pnpm --filter @scholia/mcp dev
+pnpm --filter @scholia/mcp build
+claude mcp add scholia -e SCHOLIA_API_URL=http://localhost:8787 -e SCHOLIA_TOKEN=<agent-token> \
+  -- node packages/mcp/dist/index.js --workspace <workspace-slug>
 ```
 
-Register it with your agent client (e.g. Claude Code) as a stdio server running `pnpm --filter @scholia/mcp start`.
+Flags (`--api-url`, `--token`, `--workspace`) override the `SCHOLIA_*` env vars; `--workspace` makes the `workspace`
+tool argument optional.
 
 ## Roadmap
 
