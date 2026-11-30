@@ -1,0 +1,2 @@
+# Copy to .dev.vars for `pnpm dev` (gitignored). Generate with: openssl rand -hex 32
+JWT_SECRET=
