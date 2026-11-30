@@ -1,9 +1,25 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import type { ArtifactRow, CommentThreadRow, Env } from "./env";
 
 export { ArtifactCoordinator } from "./coordinator";
 
 const app = new Hono<{ Bindings: Env }>();
+
+app.use(
+  "*",
+  cors({
+    origin: (origin, c) => {
+      const configured = (c.env as Env).ALLOWED_ORIGIN ?? "http://localhost:5173";
+      const allowed = configured
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      return allowed.includes(origin) ? origin : "";
+    },
+    credentials: true,
+  }),
+);
 
 app.get("/health", (c) => c.json({ ok: true, service: "scholia-api" }));
 

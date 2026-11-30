@@ -145,10 +145,7 @@ server.registerTool(
     },
   },
   async ({ workspace, artifactId, filePath, altText }) => {
-    const [{ readFile }, { basename }] = await Promise.all([
-      import("node:fs/promises"),
-      import("node:path"),
-    ]);
+    const [{ readFile }, { basename }] = await Promise.all([import("node:fs/promises"), import("node:path")]);
     const data = await readFile(filePath);
 
     const form = new FormData();
