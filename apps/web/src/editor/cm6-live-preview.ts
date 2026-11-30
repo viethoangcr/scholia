@@ -131,7 +131,10 @@ function editTable(
   const table = parseTable(lines.slice(bounds.from, bounds.to + 1));
   if (!table) return false;
   const rowIndex = line.number - 1 - bounds.from;
-  const col = Math.max(0, line.text.slice(0, head - line.from).split("|").length - 2);
+  const col = Math.min(
+    table.header.length - 1,
+    Math.max(0, line.text.slice(0, head - line.from).split("|").length - 2),
+  );
   const next = transform(table, rowIndex, col);
   const text = formatTable(next.table);
   const from = state.doc.line(bounds.from + 1).from;
