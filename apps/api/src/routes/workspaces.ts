@@ -80,6 +80,33 @@ export const workspaceRoutes = new Hono<AppEnv>()
       .run();
     return c.json({ member: { id: user.id, email: body.email, displayName: user.display_name, role: body.role } }, 201);
   })
+  .delete("/members/:userId", requireRole("owner", { humanOnly: true }), async (c) => {
+    const ws = c.get("workspace");
+    const userId = c.req.param("userId");
+    // Never leave a workspace without an owner.
+    const result = await c.env.DB.prepare(
+      `DELETE FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2
+         AND (role != 'owner' OR (SELECT COUNT(*) FROM workspace_members WHERE workspace_id = ?1 AND role = 'owner') > 1)`,
+    )
+      .bind(ws.id, userId)
+      .run();
+    if (!result.meta.changes) {
+      const exists = await c.env.DB.prepare("SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?")
+        .bind(ws.id, userId)
+        .first();
+      throw new HttpError(exists ? 409 : 404, exists ? "last_owner" : "not_found");
+    }
+    // Close the removed member's open live sockets; membership is re-checked on every later request.
+    const { results } = await c.env.DB.prepare(
+      "SELECT id FROM artifacts WHERE workspace_id = ? AND live_viewers > 0 AND deleted_at IS NULL",
+    )
+      .bind(ws.id)
+      .all<{ id: string }>();
+    c.executionCtx.waitUntil(
+      Promise.all(results.map((a) => c.env.ARTIFACT_COORDINATOR.getByName(a.id).revokeConnections(`user:${userId}`))),
+    );
+    return c.json({ ok: true });
+  })
   .get("/tokens", requireRole("editor", { humanOnly: true }), async (c) => {
     const { results } = await c.env.DB.prepare(
       `SELECT id, name, role, last_used_at AS lastUsedAt, expires_at AS expiresAt, revoked_at AS revokedAt,

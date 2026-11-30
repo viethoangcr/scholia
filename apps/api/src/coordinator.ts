@@ -8,6 +8,7 @@ import { findQuote, quoteContext, type Range, type Splice, sectionHeadingAt } fr
 import {
   type AgentCommentAction,
   type AgentPatchOperation,
+  applyDiff,
   applyOperations,
   changedRanges,
   type EngineThread,
@@ -159,6 +160,19 @@ interface EditSessionInfo {
 }
 
 const EDIT_IDLE_MS = 60_000;
+const ARCHIVE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function revisionKey(workspaceId: string, artifactId: string, seq: number): string {
+  return `revisions/${workspaceId}/${artifactId}/${seq}.md.gz`;
+}
+
+async function gzip(text: string): Promise<ArrayBuffer> {
+  return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+}
+
+async function gunzip(body: ReadableStream): Promise<string> {
+  return new Response(body.pipeThrough(new DecompressionStream("gzip"))).text();
+}
 
 function toEngineThread(row: CommentThreadRow): EngineThread {
   return {
@@ -475,6 +489,8 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       await this.env.ASSETS_BUCKET.delete(artifact.r2_overflow_key);
     }
     await this.#rebaseLateComments(artifact.id, prevSeq, nextSeq, input.splices, input.after);
+    const archiveDueAt = this.#nextArchiveDueAt();
+    if (archiveDueAt) await this.#alarmNoLaterThan(archiveDueAt);
     return nextSeq;
   }
 
@@ -662,7 +678,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     await this.#viewersChanged(attachment?.artifactId ?? "", ws);
     // Last editor gone: the alarm flushes the session after 60 s unless someone reconnects.
     if (attachment?.mode === "yjs" && this.#editorSockets(ws).length === 0) {
-      await this.ctx.storage.setAlarm(Date.now() + EDIT_IDLE_MS);
+      await this.#alarmNoLaterThan(Date.now() + EDIT_IDLE_MS);
     }
   }
 
@@ -726,7 +742,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         editors: [{ id: input.actorId, name: input.actorName }],
         agentPatches: 0,
       });
-      await this.ctx.storage.setAlarm(now + EDIT_IDLE_MS);
+      await this.#alarmNoLaterThan(now + EDIT_IDLE_MS);
       await this.broadcastEvent({
         type: "edit_mode_changed",
         payload: { editMode: "live_yjs", headSeq: artifact.head_seq, actorName: input.actorName },
@@ -764,29 +780,98 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     });
   }
 
-  /** 60 s after the last editor leaves (or after 60 s without edits) the session flushes on its own. */
+  /**
+   * One alarm serves two jobs: flushing an idle edit session (60 s after the last editor leaves or stops typing)
+   * and tiering revision snapshots older than 7 days to R2 (spec §3.1, Phase 2).
+   */
   override async alarm(): Promise<void> {
     await this.#serialized(async () => {
+      let editDueAt: number | undefined;
       const meta = this.ctx.storage.sql
         .exec<{ artifact_id: string; edit_mode: string }>("SELECT artifact_id, edit_mode FROM coord_meta WHERE id = 1")
         .toArray()[0];
-      if (meta?.edit_mode !== "live_yjs") return;
-      const lastEdit = this.ctx.storage.sql
-        .exec<{ at: number | null }>("SELECT MAX(created_at) AS at FROM ephemeral_yjs_updates")
-        .toArray()[0]?.at;
-      const idleFor = Date.now() - (lastEdit ?? 0);
-      if (this.#editorSockets().length > 0 && idleFor < EDIT_IDLE_MS) {
-        await this.ctx.storage.setAlarm(Date.now() + EDIT_IDLE_MS - idleFor);
-        return;
+      if (meta?.edit_mode === "live_yjs") {
+        const lastEdit = this.ctx.storage.sql
+          .exec<{ at: number | null }>("SELECT MAX(created_at) AS at FROM ephemeral_yjs_updates")
+          .toArray()[0]?.at;
+        const idleFor = Date.now() - (lastEdit ?? 0);
+        if (this.#editorSockets().length > 0 && idleFor < EDIT_IDLE_MS) {
+          editDueAt = Date.now() + EDIT_IDLE_MS - idleFor;
+        } else {
+          const session = await this.ctx.storage.get<EditSessionInfo>("editSession");
+          const editor = session?.editors.at(-1);
+          await this.#flushEditSession(
+            meta.artifact_id,
+            editor
+              ? { type: "user", id: editor.id, name: editor.name }
+              : { type: "system", id: "system", name: "System" },
+            "Edit session flushed after 60 s idle",
+          );
+        }
       }
-      const session = await this.ctx.storage.get<EditSessionInfo>("editSession");
-      const editor = session?.editors.at(-1);
-      await this.#flushEditSession(
-        meta.artifact_id,
-        editor ? { type: "user", id: editor.id, name: editor.name } : { type: "system", id: "system", name: "System" },
-        "Edit session flushed after 60 s idle",
-      );
+      await this.#archive(Date.now() - ARCHIVE_AFTER_MS);
+      const archiveDueAt = this.#nextArchiveDueAt();
+      const next = Math.min(editDueAt ?? Number.POSITIVE_INFINITY, archiveDueAt ?? Number.POSITIVE_INFINITY);
+      if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
     });
+  }
+
+  /** Moves revision snapshots created at or before `cutoff` (never the head) to R2 (test/ops hook). */
+  async archiveRevisions(cutoff: number = Date.now() - ARCHIVE_AFTER_MS): Promise<{ archived: number[] }> {
+    return this.#serialized(() => this.#archive(cutoff));
+  }
+
+  async #archive(cutoff: number): Promise<{ archived: number[] }> {
+    const meta = this.ctx.storage.sql
+      .exec<{ artifact_id: string; workspace_id: string; head_seq: number }>(
+        "SELECT artifact_id, workspace_id, head_seq FROM coord_meta WHERE id = 1",
+      )
+      .toArray()[0];
+    if (!meta) return { archived: [] };
+    const rows = this.ctx.storage.sql
+      .exec<{ seq: number; markdown_snapshot: string; created_at: number }>(
+        "SELECT seq, markdown_snapshot, created_at FROM revision_blobs WHERE seq < ? AND created_at <= ? ORDER BY seq LIMIT 50",
+        meta.head_seq,
+        cutoff,
+      )
+      .toArray();
+    if (rows.length === 0) return { archived: [] };
+    // R2 first, then the D1 index, then drop the DO copy: a crash in between only leaves a duplicate.
+    for (const row of rows) {
+      await this.env.ASSETS_BUCKET.put(
+        revisionKey(meta.workspace_id, meta.artifact_id, row.seq),
+        await gzip(row.markdown_snapshot),
+        {
+          httpMetadata: { contentType: "text/markdown; charset=utf-8", contentEncoding: "gzip" },
+          customMetadata: { createdAt: String(row.created_at) },
+        },
+      );
+    }
+    await this.env.DB.batch(
+      rows.map((row) =>
+        this.env.DB.prepare(
+          "UPDATE artifact_revisions SET storage_tier = 'r2', r2_object_key = ? WHERE artifact_id = ? AND seq = ?",
+        ).bind(revisionKey(meta.workspace_id, meta.artifact_id, row.seq), meta.artifact_id, row.seq),
+      ),
+    );
+    const seqs = rows.map((row) => row.seq);
+    this.ctx.storage.sql.exec(`DELETE FROM revision_blobs WHERE seq IN (${seqs.map(() => "?").join(",")})`, ...seqs);
+    return { archived: seqs };
+  }
+
+  #nextArchiveDueAt(): number | undefined {
+    const oldest = this.ctx.storage.sql
+      .exec<{ at: number | null }>(
+        "SELECT MIN(created_at) AS at FROM revision_blobs WHERE seq < (SELECT head_seq FROM coord_meta WHERE id = 1)",
+      )
+      .toArray()[0]?.at;
+    return oldest ? oldest + ARCHIVE_AFTER_MS : undefined;
+  }
+
+  /** Schedules the alarm for `at` unless an earlier one is already pending. */
+  async #alarmNoLaterThan(at: number): Promise<void> {
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || at < current) await this.ctx.storage.setAlarm(at);
   }
 
   async #flushEditSession(
@@ -867,6 +952,8 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     this.#editDoc = null;
     await this.ctx.storage.delete("editSession");
     await this.ctx.storage.deleteAlarm();
+    const archiveDueAt = this.#nextArchiveDueAt();
+    if (archiveDueAt) await this.ctx.storage.setAlarm(archiveDueAt);
     for (const ws of this.#editorSockets()) ws.close(1000, "edit_session_closed");
     await this.broadcastEvent({
       type: "edit_mode_changed",
@@ -1053,7 +1140,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     return { deliveredCount };
   }
 
-  /** Reads a historical revision snapshot from DO SQLite. */
+  /** Reads a revision snapshot from DO SQLite, or from R2 once it has been archived (spec §3.1 Phase 2). */
   async getRevisionPayload(seq: number): Promise<{
     seq: number;
     markdownSnapshot: string;
@@ -1066,15 +1153,101 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         seq,
       )
       .toArray()[0];
+    if (row) {
+      return {
+        seq: row.seq,
+        markdownSnapshot: row.markdown_snapshot,
+        unifiedDiff: row.unified_diff,
+        createdAt: row.created_at,
+      };
+    }
+    const archived = await this.#archivedSnapshot(seq);
+    if (!archived) return null;
+    const previous = seq > 1 ? await this.#snapshot(seq - 1) : "";
+    return {
+      seq,
+      markdownSnapshot: archived.markdown,
+      unifiedDiff: unifiedDiff(seq - 1, seq, previous ?? "", archived.markdown),
+      createdAt: archived.createdAt,
+    };
+  }
 
-    return row
-      ? {
-          seq: row.seq,
-          markdownSnapshot: row.markdown_snapshot,
-          unifiedDiff: row.unified_diff,
-          createdAt: row.created_at,
-        }
-      : null;
+  async #snapshot(seq: number): Promise<string | null> {
+    const row = this.ctx.storage.sql
+      .exec<{ markdown_snapshot: string }>("SELECT markdown_snapshot FROM revision_blobs WHERE seq = ?", seq)
+      .toArray()[0];
+    return row ? row.markdown_snapshot : ((await this.#archivedSnapshot(seq))?.markdown ?? null);
+  }
+
+  async #archivedSnapshot(seq: number): Promise<{ markdown: string; createdAt: number } | null> {
+    const meta = this.ctx.storage.sql
+      .exec<{ artifact_id: string; workspace_id: string }>(
+        "SELECT artifact_id, workspace_id FROM coord_meta WHERE id = 1",
+      )
+      .toArray()[0];
+    if (!meta) return null;
+    const object = await this.env.ASSETS_BUCKET.get(revisionKey(meta.workspace_id, meta.artifact_id, seq));
+    if (!object) return null;
+    return { markdown: await gunzip(object.body), createdAt: Number(object.customMetadata?.createdAt ?? 0) };
+  }
+
+  /**
+   * "Restore as seq N" (UI 03). The spec defines no operation for it, so it reuses the agent-patch pipeline:
+   * the snapshot becomes a new head (never rewriting history), applied as minimal line splices so anchors on
+   * unchanged text survive, with one head_seq bump and a normal revision + live push.
+   */
+  async restoreRevision(input: { artifactId: string; seq: number; actor: ActorRef }): Promise<AgentPatchResult> {
+    return this.#serialized(async () => {
+      const [artifactRes, threadRes] = await this.env.DB.batch([
+        this.env.DB.prepare("SELECT * FROM artifacts WHERE id = ? AND deleted_at IS NULL").bind(input.artifactId),
+        this.env.DB.prepare("SELECT * FROM comment_threads WHERE artifact_id = ?").bind(input.artifactId),
+      ]);
+      const artifact = artifactRes?.results[0] as ArtifactRow | undefined;
+      const failure = (code: string): AgentPatchResult => ({
+        success: false,
+        headSeq: artifact?.head_seq ?? 0,
+        appliedOps: 0,
+        resolvedThreadIds: [],
+        error: { code, details: { seq: input.seq } },
+      });
+      if (!artifact) return failure("not_found");
+      if (artifact.edit_mode === "live_yjs") return failure("edit_in_progress");
+      if (input.seq < 1 || input.seq >= artifact.head_seq) return failure("invalid_seq");
+      const target = await this.#snapshot(input.seq);
+      if (target === null) return failure("revision_not_found");
+      const before = await readContent(this.env, artifact);
+      const result = applyDiff(before, target, ((threadRes?.results ?? []) as CommentThreadRow[]).map(toEngineThread));
+      const label = `Restored seq ${input.seq}`;
+      const headSeq = await this.#commitHead({
+        artifact,
+        before,
+        after: result.markdown,
+        actor: input.actor,
+        label,
+        threads: result.threads,
+        resolvedIds: [],
+        reopenedIds: [],
+        replies: [],
+        splices: result.splices,
+      });
+      await this.broadcastEvent({
+        type: "artifact_patched",
+        payload: {
+          headSeq,
+          actorName: input.actor.name,
+          summaryLabel: label,
+          resolvedThreadIds: [],
+          orphanedThreadIds: result.orphanedThreadIds,
+        },
+      });
+      return {
+        success: true,
+        headSeq,
+        appliedOps: result.splices.length,
+        resolvedThreadIds: [],
+        orphanedThreadIds: result.orphanedThreadIds,
+      };
+    });
   }
 
   /** Closes sockets with a tag immediately, e.g. `access:public` when an artifact is made private. */

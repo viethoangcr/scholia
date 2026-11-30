@@ -232,6 +232,22 @@ export const artifactRoutes = new Hono<AppEnv>()
         : await stub.flushInteractiveEditMode(input, label);
     return c.json(result);
   })
+  // Restore = new head from an old snapshot via the DO (history is never rewritten).
+  .post("/:id/revisions/:seq/restore", requireRole("editor"), async (c) => {
+    const actor = c.get("actor");
+    if (!actor) throw new HttpError(401, "unauthorized");
+    const artifact = await findArtifact(c);
+    const result = await c.env.ARTIFACT_COORDINATOR.getByName(artifact.id).restoreRevision({
+      artifactId: artifact.id,
+      seq: Number(c.req.param("seq")),
+      actor: { type: actor.type, id: actor.id, name: actor.name },
+    });
+    if (result.error) {
+      const status = result.error.code === "revision_not_found" || result.error.code === "invalid_seq" ? 404 : 409;
+      return c.json({ error: result.error.code, headSeq: result.headSeq }, status);
+    }
+    return c.json(result);
+  })
   .get("/:id/revisions", requireRole("viewer"), async (c) => {
     const artifact = await findArtifact(c);
     const seqParam = c.req.query("seq");
