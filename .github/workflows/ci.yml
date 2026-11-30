@@ -33,11 +33,11 @@ jobs:
     env:
       CI: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -86,8 +86,8 @@ jobs:
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level=high
 
-  deploy-api:
-    name: deploy-api
+  deploy:
+    name: deploy
     needs: verify
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy == true)
     runs-on: ubuntu-latest
@@ -102,14 +102,16 @@ jobs:
       CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
       CLOUDFLARE_D1_DATABASE_NAME: ${{ vars.CLOUDFLARE_D1_DATABASE_NAME }}
       CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
       CLOUDFLARE_CUSTOM_DOMAIN: ${{ secrets.CLOUDFLARE_CUSTOM_DOMAIN }}
+      VITE_API_URL: ${{ vars.API_URL }}
       IS_MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
 
@@ -119,73 +121,41 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
 
-      - name: Generate deploy config, migrate D1, deploy Worker
+      - name: Preflight Cloudflare credentials
+        id: preflight
         run: |
           set -euo pipefail
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ] || [ -z "${CLOUDFLARE_D1_DATABASE_ID:-}" ]; then
-            if [ "${IS_MANUAL_DEPLOY}" = "true" ]; then
-              echo "::error::Manual deploy requested, but Cloudflare secrets are missing in the 'production' environment."
-              exit 1
-            fi
-            echo "::notice::Skipping Cloudflare deploy because secrets are not configured in the 'production' environment."
+          if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] && [ -n "${CLOUDFLARE_D1_DATABASE_ID:-}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
+          if [ "${IS_MANUAL_DEPLOY}" = "true" ]; then
+            echo "::error::Manual deploy requested, but Cloudflare secrets are missing in the 'production' environment."
+            exit 1
+          fi
+
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::Skipping Cloudflare deploy because secrets are not configured in the 'production' environment."
+
+      - name: Generate deploy config, migrate D1, deploy Worker
+        if: steps.preflight.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
           pnpm cf:config
           DB_NAME="${CLOUDFLARE_D1_DATABASE_NAME:-scholia}"
           pnpm --filter @scholia/api exec wrangler d1 migrations apply "$DB_NAME" --remote --config wrangler.deploy.json
           pnpm --filter @scholia/api exec wrangler deploy --config wrangler.deploy.json
 
-  deploy-web:
-    name: deploy-web
-    needs: deploy-api
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy == true)
-    runs-on: ubuntu-latest
-    environment:
-      name: production
-      url: ${{ vars.WEB_URL }}
-    permissions:
-      contents: read
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
-      VITE_API_URL: ${{ vars.API_URL }}
-      IS_MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-
-      - name: Enable Corepack (pnpm)
-        run: corepack enable
-
-      - name: Install dependencies (frozen lockfile)
-        run: pnpm install --frozen-lockfile
-
-      - name: Build web client
-        run: pnpm --filter @scholia/web build
-
-      - name: Deploy to Cloudflare Pages
+      - name: Build and deploy web to Cloudflare Pages
+        if: steps.preflight.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-            if [ "${IS_MANUAL_DEPLOY}" = "true" ]; then
-              echo "::error::Manual deploy requested, but Cloudflare secrets are missing in the 'production' environment."
-              exit 1
-            fi
-            echo "::notice::Skipping Cloudflare Pages deploy because secrets are not configured."
-            exit 0
-          fi
-
           if [ -z "${VITE_API_URL:-}" ]; then
             echo "::warning::API_URL variable is empty; the Pages build will call the Pages origin instead of the API Worker."
           fi
 
+          pnpm --filter @scholia/web build
           PROJECT="${CLOUDFLARE_PAGES_PROJECT:-scholia-web}"
           pnpm --filter @scholia/web exec wrangler pages project create "$PROJECT" --production-branch main >/dev/null 2>&1 || true
           pnpm --filter @scholia/web exec wrangler pages deploy dist --project-name "$PROJECT" --branch main
