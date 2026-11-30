@@ -1,9 +1,20 @@
 import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { sessionSameSite } from "../src/auth";
 import type { ArtifactCoordinator } from "../src/coordinator";
 import type { Env } from "../src/env";
-import { call, comment, createArtifact, createToken, createWorkspace, json, readArtifact, signup } from "./helpers";
+import {
+  BASE,
+  call,
+  comment,
+  createArtifact,
+  createToken,
+  createWorkspace,
+  json,
+  readArtifact,
+  signup,
+} from "./helpers";
 
 const DOC = "# Spec\n\n## 1. Intro\nFast reads.\n\n## 2. Data\nImages live in object storage.\n";
 
@@ -129,5 +140,34 @@ describe("member removal", () => {
     });
     expect(last.status).toBe(409);
     expect(await json(last)).toMatchObject({ error: "last_owner" });
+  });
+});
+
+describe("same-origin deploy (web + API on one host)", () => {
+  it("uses SameSite=Lax only when the API is the sole allowed origin", () => {
+    expect(sessionSameSite("https://app.example.com/v1/auth/login", ["https://app.example.com"])).toBe("Lax");
+    expect(sessionSameSite("https://api.example.com/v1/auth/login", ["https://app.example.com"])).toBe("None");
+    expect(sessionSameSite("http://localhost:8787/v1/auth/login", ["http://localhost:5173"])).toBe("Lax");
+  });
+
+  it("accepts cookie mutations and WebSocket upgrades from the API's own origin", async () => {
+    const owner = await signup("Hoang");
+    const ws = await createWorkspace(owner);
+    const { secret } = await createToken(owner, ws.slug);
+    const artifact = await createArtifact(secret, ws.slug, "Spec", DOC);
+    const sameOrigin = new URL(BASE).origin;
+    const res = await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/comments`, {
+      method: "POST",
+      auth: owner.cookie,
+      headers: { origin: sameOrigin },
+      body: JSON.stringify({ quoteExact: "Fast reads.", bodyMarkdown: "same-origin" }),
+    });
+    expect(res.status).toBe(201);
+    const upgrade = await exports.default.fetch(`${BASE}/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/ws`, {
+      headers: { Upgrade: "websocket", cookie: owner.cookie, origin: sameOrigin },
+    });
+    expect(upgrade.status).toBe(101);
+    upgrade.webSocket?.accept();
+    upgrade.webSocket?.close();
   });
 });
