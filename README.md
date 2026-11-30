@@ -40,9 +40,12 @@ npx wrangler r2 bucket create scholia-assets
 ```
 
 ```bash
+cp apps/api/.dev.vars.example apps/api/.dev.vars   # set JWT_SECRET (openssl rand -hex 32)
 pnpm db:migrate          # apply D1 schema locally
 pnpm dev                 # api on :8787, web on :5173
 ```
+
+In production set the session secret once with `npx wrangler secret put JWT_SECRET --config apps/api/wrangler.deploy.json`.
 
 ## Commands
 
@@ -64,27 +67,39 @@ pnpm dev                 # api on :8787, web on :5173
 
 `.github/workflows/ci.yml` runs typecheck, build, local migrations, guardrails, and an audit on every PR and push to `main`. Deploys run from `main` only when the secrets below exist in the `production` environment.
 
-| Kind     | Name                          | Purpose                                               |
-| -------- | ----------------------------- | ----------------------------------------------------- |
-| Secret   | `CLOUDFLARE_API_TOKEN`        | Wrangler token (Workers + Pages + D1 + R2)            |
-| Secret   | `CLOUDFLARE_ACCOUNT_ID`       | Cloudflare account                                    |
-| Secret   | `CLOUDFLARE_D1_DATABASE_ID`   | Real D1 UUID (kept out of git)                        |
-| Secret   | `CLOUDFLARE_CUSTOM_DOMAIN`    | Optional API hostname                                 |
-| Variable | `CLOUDFLARE_D1_DATABASE_NAME` | Defaults to `scholia`                                 |
-| Variable | `CLOUDFLARE_WORKER_NAME`      | Defaults to `scholia-api`                             |
-| Variable | `CLOUDFLARE_PAGES_PROJECT`    | Defaults to `scholia-web`                             |
-| Variable | `API_URL`                     | Public URL of the API Worker (used as `VITE_API_URL`) |
-| Variable | `WEB_URL`                     | Public URL of the Pages site                          |
+| Kind     | Name                          | Purpose                                                        |
+| -------- | ----------------------------- | -------------------------------------------------------------- |
+| Secret   | `CLOUDFLARE_API_TOKEN`        | Wrangler token (Workers + Pages + D1 + R2)                     |
+| Secret   | `CLOUDFLARE_ACCOUNT_ID`       | Cloudflare account                                             |
+| Secret   | `CLOUDFLARE_D1_DATABASE_ID`   | Real D1 UUID (kept out of git)                                 |
+| Secret   | `CLOUDFLARE_CUSTOM_DOMAIN`    | Optional API hostname (Worker owns the whole host)             |
+| Secret   | `JWT_SECRET`                  | Session signing key, uploaded with `wrangler secret put`       |
+| Variable | `CLOUDFLARE_D1_DATABASE_NAME` | Defaults to `scholia`                                          |
+| Variable | `CLOUDFLARE_WORKER_NAME`      | Defaults to `scholia-api`                                      |
+| Variable | `CLOUDFLARE_PAGES_PROJECT`    | Defaults to `scholia-web`                                      |
+| Variable | `API_URL`                     | Public URL of the API Worker (used as `VITE_API_URL`)          |
+| Variable | `WEB_URL`                     | Public URL of the Pages site                                   |
+| Variable | `CLOUDFLARE_ROUTE_HOST`       | Same-origin host: Worker routes `<host>/v1/*`, `<host>/health` |
+| Variable | `CLOUDFLARE_ZONE_NAME`        | Zone of `CLOUDFLARE_ROUTE_HOST` / `CLOUDFLARE_PAGES_DOMAIN`    |
+| Variable | `CLOUDFLARE_PAGES_DOMAIN`     | Custom domain attached to Pages (+ proxied CNAME)              |
+| Variable | `ALLOWED_ORIGIN`              | Optional; overrides `WEB_URL` for the CORS/CSRF allowlist      |
+
+For a same-origin deploy set `CLOUDFLARE_ROUTE_HOST` and `CLOUDFLARE_PAGES_DOMAIN` to the same host and leave `API_URL` empty: Worker routes win over the Pages custom domain for `/v1/*` and `/health`, and everything else is served by Pages. `CLOUDFLARE_ROUTE_HOST` and `CLOUDFLARE_CUSTOM_DOMAIN` are mutually exclusive. The API token needs Workers Scripts, Workers Routes, D1, R2, Pages (edit), Zone (read) and DNS (edit).
 
 Without secrets, deploy jobs log a notice and skip. The committed `apps/api/wrangler.jsonc` keeps the placeholder D1 id; `pnpm cf:config` injects the real one at deploy time.
 
 ## MCP server
 
+Create an agent token under **Agents & members** (shown once), then:
+
 ```bash
-SCHOLIA_API_URL=http://localhost:8787 SCHOLIA_TOKEN=<agent-token> pnpm --filter @scholia/mcp dev
+pnpm --filter @scholia/mcp build
+claude mcp add scholia -e SCHOLIA_API_URL=http://localhost:8787 -e SCHOLIA_TOKEN=<agent-token> \
+  -- node packages/mcp/dist/index.js --workspace <workspace-slug>
 ```
 
-Register it with your agent client (e.g. Claude Code) as a stdio server running `pnpm --filter @scholia/mcp start`.
+Flags (`--api-url`, `--token`, `--workspace`) override the `SCHOLIA_*` env vars; `--workspace` makes the `workspace`
+tool argument optional.
 
 ## Roadmap
 
