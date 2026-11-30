@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { type AppEnv, requireRole } from "../auth";
 import { readContent } from "../content";
-import { artifactDto, groupMessages, threadDto } from "../dto";
-import type { ArtifactRow } from "../env";
+import { artifactDto, groupMessages, revisionDto, threadDto } from "../dto";
+import type { ArtifactRow, RevisionRow } from "../env";
 import { HttpError, parseJson } from "../http";
 import { annotateMarkdown } from "../lib/annotate";
 import { randomString, slugify, uuidv7 } from "../lib/ids";
@@ -20,6 +20,32 @@ const createArtifactSchema = z.object({
 });
 
 const shareSchema = z.object({ isPublic: z.boolean() });
+
+const patchSchema = z.object({
+  baseSeq: z.number().int().positive(),
+  summaryLabel: z.string().trim().max(200).optional(),
+  operations: z
+    .array(
+      z.object({
+        op: z.enum(["replace_section", "insert_after_heading", "replace_text", "append"]),
+        headingPath: z.array(z.string().min(1)).max(6).optional(),
+        targetCommentId: z.string().optional(),
+        search: z.string().optional(),
+        content: z.string().max(MAX_MARKDOWN_CHARS),
+      }),
+    )
+    .max(100),
+  commentActions: z
+    .array(
+      z.object({
+        threadId: z.string(),
+        replyMarkdown: z.string().trim().min(1).max(20_000).optional(),
+        resolve: z.boolean().optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
+});
 
 async function uniqueSlug(db: D1Database, workspaceId: string, base: string): Promise<string> {
   const { results } = await db
@@ -147,5 +173,65 @@ export const artifactRoutes = new Hono<AppEnv>()
       throw new HttpError(actor ? 404 : 401, actor ? "not_found" : "unauthorized");
     }
     return c.env.ARTIFACT_COORDINATOR.getByName(artifact.id).fetch(new Request(target, c.req.raw));
+  })
+  // Agent PATCH: the only content write path besides opt-in edit sessions; serialized by the DO.
+  .patch("/:id", requireRole("editor"), async (c) => {
+    const body = await parseJson(c, patchSchema);
+    const actor = c.get("actor");
+    if (!actor) throw new HttpError(401, "unauthorized");
+    const artifact = await findArtifact(c);
+    const result = await c.env.ARTIFACT_COORDINATOR.getByName(artifact.id).applyAgentPatch({
+      ...body,
+      artifactId: artifact.id,
+      actorId: actor.id,
+      actorName: actor.name,
+      actorType: actor.type,
+    });
+    if (result.conflict) return c.json({ error: "conflict", ...result }, 409);
+    if (result.error) {
+      const status = result.error.code === "not_found" ? 404 : result.error.code === "invalid_base_seq" ? 409 : 422;
+      return c.json({ error: result.error.code, ...result.error.details, headSeq: result.headSeq }, status);
+    }
+    return c.json(result);
+  })
+  .get("/:id/revisions", requireRole("viewer"), async (c) => {
+    const artifact = await findArtifact(c);
+    const seqParam = c.req.query("seq");
+    if (seqParam === undefined) {
+      const { results } = await c.env.DB.prepare(
+        "SELECT * FROM artifact_revisions WHERE artifact_id = ? ORDER BY seq DESC LIMIT 200",
+      )
+        .bind(artifact.id)
+        .all<RevisionRow>();
+      return c.json({ headSeq: artifact.head_seq, revisions: results.map(revisionDto) });
+    }
+    const seq = Number(seqParam);
+    if (!Number.isInteger(seq) || seq < 1 || seq > artifact.head_seq) throw new HttpError(404, "revision_not_found");
+    // Revision payloads are immutable per (artifact, seq): serve from edge cache, else the DO SQLite snapshot.
+    const cacheKey = new Request(`https://scholia.cache/revisions/${artifact.id}/${seq}`);
+    const hit = await caches.default.match(cacheKey);
+    if (hit)
+      return new Response(hit.body, { headers: { "Content-Type": "application/json", "X-Scholia-Cache": "HIT" } });
+    const [meta, payload] = await Promise.all([
+      c.env.DB.prepare("SELECT * FROM artifact_revisions WHERE artifact_id = ? AND seq = ?")
+        .bind(artifact.id, seq)
+        .first<RevisionRow>(),
+      c.env.ARTIFACT_COORDINATOR.getByName(artifact.id).getRevisionPayload(seq),
+    ]);
+    if (!meta || !payload) throw new HttpError(404, "revision_not_found");
+    const body = JSON.stringify({ revision: { ...revisionDto(meta), ...payload } });
+    c.executionCtx.waitUntil(
+      caches.default.put(
+        cacheKey,
+        new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": "max-age=31536000" } }),
+      ),
+    );
+    return new Response(body, {
+      headers: {
+        "Content-Type": "application/json",
+        ETag: `"art-${artifact.id}-seq-${seq}"`,
+        "X-Scholia-Cache": "MISS",
+      },
+    });
   })
   .route("/:id/comments", commentRoutes);
