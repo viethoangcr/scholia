@@ -1,2 +1,4 @@
 # Copy to .dev.vars for `pnpm dev` (gitignored). Generate with: openssl rand -hex 32
 JWT_SECRET=
+# Optional: archive revisions to R2 after N seconds instead of 7 days (local demos only)
+# REVISION_ARCHIVE_AFTER_SECONDS=30

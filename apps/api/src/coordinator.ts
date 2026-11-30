@@ -162,6 +162,12 @@ interface EditSessionInfo {
 const EDIT_IDLE_MS = 60_000;
 const ARCHIVE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Revisions older than this tier to R2; `REVISION_ARCHIVE_AFTER_SECONDS` overrides the 7-day default (local demos). */
+function archiveAfterMs(env: Env): number {
+  const seconds = Number(env.REVISION_ARCHIVE_AFTER_SECONDS);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : ARCHIVE_AFTER_MS;
+}
+
 export function revisionKey(workspaceId: string, artifactId: string, seq: number): string {
   return `revisions/${workspaceId}/${artifactId}/${seq}.md.gz`;
 }
@@ -809,7 +815,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
           );
         }
       }
-      await this.#archive(Date.now() - ARCHIVE_AFTER_MS);
+      await this.#archive(Date.now() - archiveAfterMs(this.env));
       const archiveDueAt = this.#nextArchiveDueAt();
       const next = Math.min(editDueAt ?? Number.POSITIVE_INFINITY, archiveDueAt ?? Number.POSITIVE_INFINITY);
       if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
@@ -817,7 +823,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
   }
 
   /** Moves revision snapshots created at or before `cutoff` (never the head) to R2 (test/ops hook). */
-  async archiveRevisions(cutoff: number = Date.now() - ARCHIVE_AFTER_MS): Promise<{ archived: number[] }> {
+  async archiveRevisions(cutoff: number = Date.now() - archiveAfterMs(this.env)): Promise<{ archived: number[] }> {
     return this.#serialized(() => this.#archive(cutoff));
   }
 
@@ -865,7 +871,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         "SELECT MIN(created_at) AS at FROM revision_blobs WHERE seq < (SELECT head_seq FROM coord_meta WHERE id = 1)",
       )
       .toArray()[0]?.at;
-    return oldest ? oldest + ARCHIVE_AFTER_MS : undefined;
+    return oldest ? oldest + archiveAfterMs(this.env) : undefined;
   }
 
   /** Schedules the alarm for `at` unless an earlier one is already pending. */
