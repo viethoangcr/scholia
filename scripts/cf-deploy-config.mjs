@@ -30,7 +30,8 @@ const databaseId = process.env.CLOUDFLARE_D1_DATABASE_ID?.trim();
 const databaseName = process.env.CLOUDFLARE_D1_DATABASE_NAME?.trim();
 const workerName = process.env.CLOUDFLARE_WORKER_NAME?.trim();
 const customDomain = process.env.CLOUDFLARE_CUSTOM_DOMAIN?.trim();
-const allowedOrigin = (process.env.ALLOWED_ORIGIN ?? process.env.WEB_URL)?.trim();
+// `||` not `??`: CI passes unset GitHub vars as empty strings.
+const allowedOrigin = (process.env.ALLOWED_ORIGIN || process.env.WEB_URL)?.trim();
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 if (!databaseId || databaseId === "00000000-0000-0000-0000-000000000000" || !uuidRegex.test(databaseId)) {

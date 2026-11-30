@@ -112,6 +112,9 @@ jobs:
       CLOUDFLARE_CUSTOM_DOMAIN: ${{ secrets.CLOUDFLARE_CUSTOM_DOMAIN }}
       VITE_API_URL: ${{ vars.API_URL }}
       WEB_URL: ${{ vars.WEB_URL }}
+      # Preferred over WEB_URL by scripts/cf-deploy-config.mjs for the Worker's CORS/CSRF allowlist.
+      ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
       IS_MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
     steps:
       - uses: actions/checkout@v7
@@ -153,6 +156,12 @@ jobs:
           DB_NAME="${CLOUDFLARE_D1_DATABASE_NAME:-scholia}"
           pnpm --filter @scholia/api exec wrangler d1 migrations apply "$DB_NAME" --remote --config wrangler.deploy.json
           pnpm --filter @scholia/api exec wrangler deploy --config wrangler.deploy.json
+          # Session signing key; piped via stdin so the value never appears in logs.
+          if [ -n "${JWT_SECRET:-}" ]; then
+            printf '%s' "$JWT_SECRET" | pnpm --filter @scholia/api exec wrangler secret put JWT_SECRET --config wrangler.deploy.json
+          else
+            echo "::warning::JWT_SECRET is not set in the 'production' environment; local auth will fail until it is."
+          fi
 
       - name: Build and deploy web to Cloudflare Pages
         if: steps.preflight.outputs.ready == 'true'
