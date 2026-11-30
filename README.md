@@ -18,25 +18,28 @@ Design documents live in [`docs/specs`](docs/specs):
 apps/api        Hono Worker: auth, D1 reads/comments, R2 assets, DO RPC, WS
 apps/web        Vite + React reader/commenter (Cloudflare Pages)
 packages/mcp    Local MCP server for agents (stdio)
+scripts         Deploy config generation
 docs/specs      Source specifications
 ```
 
-## Prerequisites
-
-- Node.js >= 22
-- pnpm 12 (`corepack enable` or use your version manager)
-- A Cloudflare account with Workers Paid (D1, R2, Durable Objects)
-
 ## Setup
+
+Requires Node.js >= 22, pnpm 12 (`corepack enable`), and a Cloudflare account for deploys.
 
 ```bash
 pnpm install
+cp .env.example .env     # fill in Cloudflare values for deploys
+```
 
-# Provision Cloudflare resources
+Provision Cloudflare resources:
+
+```bash
 npx wrangler d1 create scholia
 npx wrangler r2 bucket create scholia-assets
-# then put the returned database_id into apps/api/wrangler.jsonc
+# then put the returned database_id into apps/api/wrangler.jsonc (or .env)
+```
 
+```bash
 pnpm db:migrate          # apply D1 schema locally
 pnpm dev                 # api on :8787, web on :5173
 ```
@@ -48,9 +51,29 @@ pnpm dev                 # api on :8787, web on :5173
 | `pnpm dev` | Run API and web dev servers |
 | `pnpm typecheck` | Type-check all packages |
 | `pnpm build` | Build API (dry-run), web, and MCP |
-| `pnpm deploy:api` | Deploy the Worker |
+| `pnpm cf:config` | Generate `apps/api/wrangler.deploy.json` from `.env` |
+| `pnpm deploy:api` | Apply remote migrations and deploy the Worker |
 | `pnpm deploy:web` | Build and deploy web to Cloudflare Pages |
-| `pnpm db:migrate` | Apply D1 migrations locally (`--remote` for production) |
+| `pnpm db:migrate` | Apply D1 migrations locally |
+| `pnpm db:migrate:remote` | Apply D1 migrations to production |
+
+## GitHub Actions
+
+`.github/workflows/ci.yml` runs typecheck, build, local migrations, guardrails, and an audit on every PR and push to `main`. Deploys run from `main` only when the secrets below exist in the `production` environment.
+
+| Kind | Name | Purpose |
+| --- | --- | --- |
+| Secret | `CLOUDFLARE_API_TOKEN` | Wrangler token (Workers + Pages + D1 + R2) |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account |
+| Secret | `CLOUDFLARE_D1_DATABASE_ID` | Real D1 UUID (kept out of git) |
+| Secret | `CLOUDFLARE_CUSTOM_DOMAIN` | Optional API hostname |
+| Variable | `CLOUDFLARE_D1_DATABASE_NAME` | Defaults to `scholia` |
+| Variable | `CLOUDFLARE_WORKER_NAME` | Defaults to `scholia-api` |
+| Variable | `CLOUDFLARE_PAGES_PROJECT` | Defaults to `scholia-web` |
+| Variable | `API_URL` | Public URL of the API Worker (used as `VITE_API_URL`) |
+| Variable | `WEB_URL` | Public URL of the Pages site |
+
+Without secrets, deploy jobs log a notice and skip. The committed `apps/api/wrangler.jsonc` keeps the placeholder D1 id; `pnpm cf:config` injects the real one at deploy time.
 
 ## MCP server
 

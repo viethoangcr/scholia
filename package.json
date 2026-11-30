@@ -9,8 +9,10 @@
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "deploy:api": "pnpm --filter @scholia/api deploy",
+    "deploy:api": "pnpm cf:config && pnpm --filter @scholia/api db:migrate:remote && pnpm --filter @scholia/api exec wrangler deploy --config wrangler.deploy.json",
     "deploy:web": "pnpm --filter @scholia/web deploy",
-    "db:migrate": "pnpm --filter @scholia/api db:migrate:local"
+    "cf:config": "node scripts/cf-deploy-config.mjs",
+    "db:migrate": "pnpm --filter @scholia/api db:migrate:local",
+    "db:migrate:remote": "pnpm cf:config && pnpm --filter @scholia/api db:migrate:remote"
   }
 }

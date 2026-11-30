@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 
 type ApiStatus = "checking" | "online" | "offline";
 
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? "";
+
 export function App() {
   const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
 
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch("/health", { signal: controller.signal })
+    fetch(`${API_BASE_URL}/health`, { signal: controller.signal })
       .then((res) => setApiStatus(res.ok ? "online" : "offline"))
       .catch(() => setApiStatus("offline"));
 

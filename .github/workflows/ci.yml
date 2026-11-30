@@ -1,0 +1,191 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy to Cloudflare
+        required: false
+        default: false
+        type: boolean
+
+# Least privilege: no token permissions unless a job opts in.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack (pnpm)
+        run: corepack enable
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Apply D1 migrations locally
+        run: pnpm db:migrate
+
+      - name: Configuration & secrets guardrails
+        run: |
+          set -euo pipefail
+
+          # Local env/secret files must never be committed
+          if git ls-files --error-unmatch .env .dev.vars apps/web/.env apps/api/.dev.vars 2>/dev/null; then
+            echo "::error::Sensitive local env files must never be committed."
+            exit 1
+          fi
+
+          # Committed Worker config must stay generic (placeholder D1 id, no routes)
+          node -e '
+            const fs = require("node:fs");
+            const raw = fs.readFileSync("apps/api/wrangler.jsonc", "utf8")
+              .replace(/\/\*[\s\S]*?\*\//g, "")
+              .replace(/^\s*\/\/.*$/gm, "");
+            const cfg = JSON.parse(raw);
+            const dbId = cfg.d1_databases?.[0]?.database_id;
+            if (dbId !== "00000000-0000-0000-0000-000000000000") {
+              throw new Error("Keep the real D1 database_id out of wrangler.jsonc (use the placeholder UUID).");
+            }
+            if (cfg.routes && cfg.routes.length > 0) {
+              throw new Error("Keep custom domain routes out of wrangler.jsonc (inject at deploy time).");
+            }
+            console.log("wrangler.jsonc guardrails passed.");
+          '
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level=high
+
+  deploy-api:
+    name: deploy-api
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy == true)
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.API_URL }}
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+      CLOUDFLARE_D1_DATABASE_NAME: ${{ vars.CLOUDFLARE_D1_DATABASE_NAME }}
+      CLOUDFLARE_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
+      CLOUDFLARE_CUSTOM_DOMAIN: ${{ secrets.CLOUDFLARE_CUSTOM_DOMAIN }}
+      IS_MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack (pnpm)
+        run: corepack enable
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate deploy config, migrate D1, deploy Worker
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ] || [ -z "${CLOUDFLARE_D1_DATABASE_ID:-}" ]; then
+            if [ "${IS_MANUAL_DEPLOY}" = "true" ]; then
+              echo "::error::Manual deploy requested, but Cloudflare secrets are missing in the 'production' environment."
+              exit 1
+            fi
+            echo "::notice::Skipping Cloudflare deploy because secrets are not configured in the 'production' environment."
+            exit 0
+          fi
+
+          pnpm cf:config
+          DB_NAME="${CLOUDFLARE_D1_DATABASE_NAME:-scholia}"
+          pnpm --filter @scholia/api exec wrangler d1 migrations apply "$DB_NAME" --remote --config wrangler.deploy.json
+          pnpm --filter @scholia/api exec wrangler deploy --config wrangler.deploy.json
+
+  deploy-web:
+    name: deploy-web
+    needs: deploy-api
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy == true)
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.WEB_URL }}
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      VITE_API_URL: ${{ vars.API_URL }}
+      IS_MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == true }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack (pnpm)
+        run: corepack enable
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web client
+        run: pnpm --filter @scholia/web build
+
+      - name: Deploy to Cloudflare Pages
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            if [ "${IS_MANUAL_DEPLOY}" = "true" ]; then
+              echo "::error::Manual deploy requested, but Cloudflare secrets are missing in the 'production' environment."
+              exit 1
+            fi
+            echo "::notice::Skipping Cloudflare Pages deploy because secrets are not configured."
+            exit 0
+          fi
+
+          if [ -z "${VITE_API_URL:-}" ]; then
+            echo "::warning::API_URL variable is empty; the Pages build will call the Pages origin instead of the API Worker."
+          fi
+
+          PROJECT="${CLOUDFLARE_PAGES_PROJECT:-scholia-web}"
+          pnpm --filter @scholia/web exec wrangler pages project create "$PROJECT" --production-branch main >/dev/null 2>&1 || true
+          pnpm --filter @scholia/web exec wrangler pages deploy dist --project-name "$PROJECT" --branch main
