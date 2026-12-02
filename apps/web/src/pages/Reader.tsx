@@ -47,7 +47,6 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [selection, setSelection] = useState<SourceSelection | null>(null);
   const [draft, setDraft] = useState<{ selection: SourceSelection; askAgent: boolean } | null>(null);
-  const [agentStatus, setAgentStatus] = useState<{ actorName: string; heading: string | null } | null>(null);
   const [presence, setPresence] = useState<{ viewers: number; people: string[] }>({ viewers: 0, people: [] });
   const [toast, setToast] = useState<Toast | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -79,18 +78,16 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
       const p = event.payload;
       if (event.type === "presence") {
         setPresence({ viewers: Number(p.viewers ?? 0), people: (p.people as string[]) ?? [] });
-      } else if (event.type === "agent_status" && p.state === "patching") {
-        const headings = (p.headingPaths as (string[] | null)[] | undefined)?.find(Boolean);
-        setAgentStatus({ actorName: String(p.actorName), heading: headings?.at(-1) ?? null });
-      } else if (event.type === "artifact_patched") {
-        setAgentStatus(null);
+      } else if (event.type === "artifact_updated") {
         const before = data?.artifact.headSeq ?? 0;
         void load().then(() => {
           const resolved = (p.resolvedThreadIds as string[] | undefined)?.length ?? 0;
+          const added = Number(p.added ?? 0);
+          const deleted = Number(p.deleted ?? 0);
           setToast({
             from: before,
             to: Number(p.headSeq),
-            text: `${String(p.actorName)}${resolved ? ` resolved ${resolved} comment${resolved > 1 ? "s" : ""}` : " updated the document"}${p.summaryLabel ? `: “${String(p.summaryLabel)}”` : ""}`,
+            text: `${String(p.actorName)}${resolved ? ` resolved ${resolved} comment${resolved > 1 ? "s" : ""}` : " updated the document"}${p.summaryLabel ? `: “${String(p.summaryLabel)}”` : ""} (+${added} −${deleted})`,
           });
         });
       } else {
@@ -110,7 +107,10 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
   const source = data?.contentMarkdown ?? "";
   const openThreads = useMemo(() => (data?.comments ?? []).filter((t) => t.status === "open"), [data]);
   const highlights = useMemo(
-    () => openThreads.map((t) => ({ id: t.id, start: t.startOffsetUtf16, end: t.endOffsetUtf16 })),
+    () =>
+      openThreads
+        .filter((t) => t.startOffsetUtf16 !== null && t.endOffsetUtf16 !== null)
+        .map((t) => ({ id: t.id, start: t.startOffsetUtf16 ?? 0, end: t.endOffsetUtf16 ?? 0 })),
     [openThreads],
   );
   const headings = useMemo(() => outline(source).filter((h) => h.depth <= 3), [source]);
@@ -128,7 +128,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
   const hasTitleHeading = /^\s*# /.test(source);
 
   const countIn = (offset: number, nextOffset: number) =>
-    openThreads.filter((t) => t.startOffsetUtf16 >= offset && t.startOffsetUtf16 < nextOffset).length;
+    openThreads.filter((t) => (t.startOffsetUtf16 ?? -1) >= offset && (t.startOffsetUtf16 ?? -1) < nextOffset).length;
 
   async function startEdit() {
     await post(`${path}/edit-mode`, { mode: "live_yjs" });
@@ -173,20 +173,12 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
           </button>
           {canEdit ? (
             <button type="button" className="button dark" onClick={() => void startEdit()}>
-              <Pencil size={16} /> Edit manually
+              <Pencil size={16} /> Edit
             </button>
           ) : null}
         </div>
       </header>
 
-      {agentStatus ? (
-        <div className="live-banner" role="status">
-          <span className="pulse-dot blue" />
-          <strong>{agentStatus.actorName}</strong> is patching
-          {agentStatus.heading ? <span className="mono"> § {agentStatus.heading.replace(/^#+\s*/, "")}</span> : null} —
-          the page will update in place, your scroll position and draft comments are kept.
-        </div>
-      ) : null}
       {artifact.editMode === "live_yjs" ? (
         <div className="live-banner amber" role="status">
           Someone is editing manually. You keep reading seq {artifact.headSeq} until they finish.
@@ -199,12 +191,11 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
           <ul>
             {headings.map((h, i) => {
               const count = countIn(h.offset, headings[i + 1]?.offset ?? Number.POSITIVE_INFINITY);
-              const editing = agentStatus?.heading && h.text === agentStatus.heading.replace(/^#+\s*/, "");
               return (
                 <li key={`${h.offset}`} style={{ paddingLeft: (h.depth - 1) * 8 }}>
                   <a
                     href={`#h-${h.offset}`}
-                    className={editing ? "editing" : count ? "has-comments" : ""}
+                    className={count ? "has-comments" : ""}
                     onClick={(e) => {
                       e.preventDefault();
                       docRef.current
@@ -213,11 +204,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                     }}
                   >
                     <span>{h.text}</span>
-                    {editing ? (
-                      <span className="tag blue">editing</span>
-                    ) : count ? (
-                      <span className="tag amber">{count}</span>
-                    ) : null}
+                    {count ? <span className="tag amber">{count}</span> : null}
                   </a>
                 </li>
               );
@@ -545,7 +532,9 @@ function ThreadCard({
           </Badge>
         ) : null}
       </div>
-      <blockquote className="quote">“{thread.quoteExact.slice(0, 160)}”</blockquote>
+      <blockquote className="quote">
+        {thread.quoteExact ? `“${thread.quoteExact.slice(0, 160)}”` : "Message to everyone on this document"}
+      </blockquote>
       {thread.messages.map((m) => (
         <div key={m.id} className="message">
           <Avatar name={m.authorName} agent={m.authorType === "agent"} />

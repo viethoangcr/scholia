@@ -174,7 +174,7 @@ const COLORS = ["#B45309", "#1F7A4D", "#7C3AED", "#BE123C", "#0E7490"];
 
 /**
  * Lazy-loaded CodeMirror 6 + y-codemirror.next editor (spec §5.2). Imported only after a human clicks
- * "Edit manually", so none of this code ships in the default reader bundle.
+ * "Edit", so none of this code ships in the default reader bundle.
  */
 export function mountCollaborativeEditor(options: {
   parent: HTMLElement;

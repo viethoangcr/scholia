@@ -8,7 +8,7 @@ import { Avatar } from "../ui";
 
 /**
  * Opt-in manual edit mode shell. CodeMirror 6 + Yjs arrive via dynamic import() only when this page mounts,
- * i.e. after a human explicitly clicked "Edit manually".
+ * i.e. after a human explicitly clicked "Edit".
  */
 export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) {
   const path = artifactPath(ws, id);
@@ -42,22 +42,26 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
           uploadImage: (file) => uploadImage(ws, id, file),
           baseMarkdown: data.contentMarkdown,
           anchors: data.comments
-            .filter((t) => t.status === "open")
-            .map((t) => ({ id: t.id, start: t.startOffsetUtf16, end: t.endOffsetUtf16, quote: t.quoteExact })),
+            .filter((t) => t.status === "open" && t.startOffsetUtf16 !== null && t.endOffsetUtf16 !== null)
+            .map((t) => ({
+              id: t.id,
+              start: t.startOffsetUtf16 ?? 0,
+              end: t.endOffsetUtf16 ?? 0,
+              quote: t.quoteExact ?? "",
+            })),
           onTableContext: setInTable,
           onStatus: (s, reason) => {
             setStatus(s);
             if (s === "closed" && reason === "edit_session_closed") navigate(`/w/${ws}/a/${id}`);
           },
           onEvent: (event) => {
-            if (event.type === "agent_status" && event.payload.state === "merged_into_edit_session") {
-              const headings = (event.payload.headingPaths as (string[] | null)[] | undefined)?.find(Boolean);
+            if (event.type === "session_agent_merged") {
               setMerged((m) => [
                 ...m,
                 {
                   actorName: String(event.payload.actorName),
                   label: (event.payload.summaryLabel as string | null) ?? null,
-                  heading: headings?.at(-1) ?? null,
+                  heading: (event.payload.heading as string | null) ?? null,
                 },
               ]);
             }

@@ -1,15 +1,18 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { type AppEnv, allowedOrigins, hasRole, requireRole } from "../auth";
+import { type AppEnv, allowedOrigins, hasRole, requireRole, requireUser } from "../auth";
 import { readContent } from "../content";
 import { artifactDto, groupMessages, revisionDto, threadDto } from "../dto";
-import type { ArtifactRow, RevisionRow } from "../env";
-import { HttpError, parseJson } from "../http";
+import type { FolderRow, RevisionRow } from "../env";
+import { HttpError, parseJson, parseJsonValue, readJson } from "../http";
+import { activeEditorsByArtifact, recordActivity } from "../lib/activity";
 import { annotateMarkdown } from "../lib/annotate";
 import { randomString, slugify, uuidv7 } from "../lib/ids";
-import { artifactUrls, findArtifact, readArtifactWithComments } from "../repo";
+import { artifactListingSql } from "../lib/listing";
+import { artifactUrls, type EnrichedArtifactRow, findArtifact, readArtifactWithComments } from "../repo";
 import { artifactAssetRoutes } from "./assets";
 import { commentRoutes } from "./comments";
+import { artifactReviewRoutes } from "./reviews";
 
 const MAX_MARKDOWN_CHARS = 8_000_000;
 
@@ -18,7 +21,27 @@ const createArtifactSchema = z.object({
   contentMarkdown: z.string().max(MAX_MARKDOWN_CHARS).default(""),
   isPublic: z.boolean().optional(),
   slug: z.string().optional(),
+  /** Folder id or name; a new folder is not created implicitly. */
+  folder: z.string().trim().min(1).max(80).optional(),
 });
+
+const metadataSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    folderId: z.string().max(64).nullable().optional(),
+  })
+  .refine((value) => value.title !== undefined || value.folderId !== undefined, {
+    message: "title or folderId is required",
+  });
+
+const seenSchema = z.object({ seq: z.number().int().nonnegative() });
+
+/** Body with folderId/title only is a metadata update: D1-only, never wakes the DO. */
+function isMetadataPatch(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const body = value as Record<string, unknown>;
+  return (body.folderId !== undefined || body.title !== undefined) && body.operations === undefined;
+}
 
 const shareSchema = z.object({ isPublic: z.boolean() });
 
@@ -68,34 +91,49 @@ async function uniqueSlug(db: D1Database, workspaceId: string, base: string): Pr
   return `${base}-${n}`;
 }
 
+async function resolveFolder(db: D1Database, workspaceId: string, key: string): Promise<FolderRow> {
+  const folder = await db
+    .prepare("SELECT * FROM folders WHERE workspace_id = ? AND (id = ? OR name = ?)")
+    .bind(workspaceId, key, key)
+    .first<FolderRow>();
+  if (!folder) throw new HttpError(404, "folder_not_found");
+  return folder;
+}
+
 export const artifactRoutes = new Hono<AppEnv>()
   .get("/", requireRole("viewer"), async (c) => {
-    const onlyOpen = c.req.query("onlyWithOpenComments") === "true";
-    const onlyPublic = c.req.query("public") === "true";
-    const q = c.req.query("q")?.trim();
-    const where = ["a.workspace_id = ?1", "a.deleted_at IS NULL"];
-    if (onlyOpen) where.push("a.open_comment_count > 0");
-    if (onlyPublic) where.push("a.is_public = 1");
-    if (q) where.push("(a.title LIKE ?2 OR a.content_markdown LIKE ?2)");
-    const { results } = await c.env.DB.prepare(
-      `SELECT a.id, a.title, a.slug, a.head_seq, a.edit_mode, a.open_comment_count, a.is_public, a.public_slug,
-              a.byte_size, a.updated_by, a.updated_at, a.created_at,
-              COALESCE(u.display_name, t.name, a.updated_by) AS updated_by_name,
-              CASE WHEN t.id IS NOT NULL THEN 'agent' ELSE 'user' END AS updated_by_type
-       FROM artifacts a
-       LEFT JOIN users u ON u.id = a.updated_by
-       LEFT JOIN agent_tokens t ON t.id = a.updated_by
-       WHERE ${where.join(" AND ")}
-       ORDER BY a.updated_at DESC LIMIT 200`,
-    )
-      .bind(...(q ? [c.get("workspace").id, `%${q}%`] : [c.get("workspace").id]))
-      .all<ArtifactRow & { updated_by_name: string; updated_by_type: "agent" | "user" }>();
+    const actor = c.get("actor");
+    const workspaceId = c.get("workspace").id;
+    const folderParam = c.req.query("folder");
+    let folderId: string | undefined;
+    if (folderParam) {
+      // Accept a folder id or name (MCP artifact_list takes either).
+      const folder = await c.env.DB.prepare("SELECT id FROM folders WHERE workspace_id = ? AND (id = ? OR name = ?)")
+        .bind(workspaceId, folderParam, folderParam)
+        .first<{ id: string }>();
+      if (!folder) return c.json({ artifacts: [] });
+      folderId = folder.id;
+    }
+    const { sql, binds } = artifactListingSql({
+      workspaceId,
+      viewerId: actor?.type === "user" ? actor.id : "",
+      filter: c.req.query("unreadOnly") === "true" ? "unread" : "all",
+      folderId,
+      view: "recent",
+      query: c.req.query("q")?.trim() || undefined,
+      onlyWithOpenComments: c.req.query("onlyWithOpenComments") === "true",
+      onlyPublic: c.req.query("public") === "true",
+      needsAgent: c.req.query("needsAgent") === "true",
+    });
+    const { results } = await c.env.DB.prepare(sql)
+      .bind(...binds)
+      .all<EnrichedArtifactRow>();
+    const editors = await activeEditorsByArtifact(
+      c.env.DB,
+      results.filter((row) => row.edit_mode === "live_yjs").map((row) => row.id),
+    );
     return c.json({
-      artifacts: results.map((row) => ({
-        ...artifactDto(row),
-        updatedByName: row.updated_by_name,
-        updatedByType: row.updated_by_type,
-      })),
+      artifacts: results.map((row) => artifactDto(row, { activeEditors: editors.get(row.id) ?? [] })),
     });
   })
   .post("/", requireRole("editor"), async (c) => {
@@ -103,6 +141,7 @@ export const artifactRoutes = new Hono<AppEnv>()
     const actor = c.get("actor");
     if (!actor) throw new HttpError(401, "unauthorized");
     const workspace = c.get("workspace");
+    const folder = body.folder ? await resolveFolder(c.env.DB, workspace.id, body.folder) : null;
     const id = uuidv7();
     const slug = await uniqueSlug(c.env.DB, workspace.id, slugify(body.slug ?? body.title));
     const row = await c.env.ARTIFACT_COORDINATOR.getByName(id).createArtifact({
@@ -113,14 +152,21 @@ export const artifactRoutes = new Hono<AppEnv>()
       contentMarkdown: body.contentMarkdown,
       isPublic: body.isPublic ?? false,
       publicSlug: body.isPublic ? randomString(7) : null,
+      folderId: folder?.id ?? null,
       actor: { type: actor.type, id: actor.id, name: actor.name },
     });
-    return c.json({ artifact: artifactDto(row), urls: artifactUrls(c, row) }, 201);
+    return c.json(
+      {
+        artifact: artifactDto(row, { activeEditors: [] }),
+        urls: artifactUrls(c, row),
+      },
+      201,
+    );
   })
   // Stateless read path: one D1 batch (+ R2 for >1 MB bodies), never wakes the Durable Object.
   .get("/:id", requireRole("viewer"), async (c) => {
     const status = c.req.query("comments") === "open" ? "open" : "all";
-    const { artifact, threads, messages } = await readArtifactWithComments(c, c.req.param("id"), status);
+    const { artifact, threads, messages, activeEditors } = await readArtifactWithComments(c, c.req.param("id"), status);
     const contentMarkdown = await readContent(c.env, artifact);
     const byThread = groupMessages(messages);
     const comments = threads.map((t) => threadDto(t, byThread.get(t.id)));
@@ -132,33 +178,129 @@ export const artifactRoutes = new Hono<AppEnv>()
               .filter((t) => t.status === "open")
               .map((t) => ({
                 id: t.id,
+                anchorKind: t.anchorKind,
                 start: t.startOffsetUtf16,
                 end: t.endOffsetUtf16,
+                sectionHeading: t.sectionHeading,
                 authorName: t.createdByName,
                 createdAt: t.createdAt,
                 messages: t.messages,
               })),
           )
         : undefined;
-    const { updated_by_name, updated_by_type } = artifact as typeof artifact & {
-      updated_by_name?: string;
-      updated_by_type?: string;
-    };
     return c.json({
-      artifact: { ...artifactDto(artifact), updatedByName: updated_by_name, updatedByType: updated_by_type },
+      artifact: artifactDto(artifact, { activeEditors }),
       urls: artifactUrls(c, artifact),
       contentMarkdown,
       annotatedMarkdown,
       comments,
     });
   })
+  // Metadata-only edit (folder, title): D1 only, so no DO wakeup. Content still goes through PATCH below.
+  .patch("/:id", requireRole("editor"), async (c) => {
+    const raw = await readJson(c);
+    const artifact = await findArtifact(c);
+    if (isMetadataPatch(raw)) {
+      const body = parseJsonValue(raw, metadataSchema);
+      const now = Date.now();
+      let folder: FolderRow | null = null;
+      if (body.folderId !== undefined && body.folderId !== null) {
+        folder = await resolveFolder(c.env.DB, artifact.workspace_id, body.folderId);
+      }
+      await c.env.DB.prepare("UPDATE artifacts SET title = ?, folder_id = ?, updated_at = ? WHERE id = ?")
+        .bind(body.title ?? artifact.title, folder?.id ?? null, now, artifact.id)
+        .run();
+      return c.json({
+        artifact: artifactDto(
+          {
+            ...artifact,
+            title: body.title ?? artifact.title,
+            folder_id: folder?.id ?? null,
+            folder_name: folder?.name ?? null,
+            folder_color: folder?.color ?? null,
+            updated_at: now,
+          },
+          { activeEditors: [] },
+        ),
+      });
+    }
+    const body = parseJsonValue(raw, patchSchema);
+    const actor = c.get("actor");
+    if (!actor) throw new HttpError(401, "unauthorized");
+    const result = await c.env.ARTIFACT_COORDINATOR.getByName(artifact.id).applyAgentPatch({
+      ...body,
+      artifactId: artifact.id,
+      actorId: actor.id,
+      actorName: actor.name,
+      actorType: actor.type,
+    });
+    if (result.conflict) return c.json({ error: "conflict", ...result }, 409);
+    if (result.error) {
+      const status = result.error.code === "not_found" ? 404 : result.error.code === "invalid_base_seq" ? 409 : 422;
+      return c.json({ error: result.error.code, ...result.error.details, headSeq: result.headSeq }, status);
+    }
+    return c.json(result);
+  })
+  .put("/:id/favorite", requireRole("viewer"), async (c) => {
+    const user = requireUser(c);
+    if (!user) throw new HttpError(403, "human_only");
+    const artifact = await findArtifact(c);
+    await c.env.DB.prepare(
+      `INSERT INTO artifact_favorites (user_id, artifact_id, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (user_id, artifact_id) DO NOTHING`,
+    )
+      .bind(user.id, artifact.id, Date.now())
+      .run();
+    return c.json({ favorite: true });
+  })
+  .delete("/:id/favorite", requireRole("viewer"), async (c) => {
+    const user = requireUser(c);
+    if (!user) throw new HttpError(403, "human_only");
+    const artifact = await findArtifact(c);
+    await c.env.DB.prepare("DELETE FROM artifact_favorites WHERE user_id = ? AND artifact_id = ?")
+      .bind(user.id, artifact.id)
+      .run();
+    return c.json({ favorite: false });
+  })
+  // Read cursor for "Unread" (Board 01). Monotonic per user; capped at the current head.
+  .post("/:id/seen", requireRole("viewer"), async (c) => {
+    const user = requireUser(c);
+    if (!user) throw new HttpError(403, "human_only");
+    const { seq } = await parseJson(c, seenSchema);
+    const artifact = await findArtifact(c);
+    const seen = Math.min(seq, artifact.head_seq);
+    const now = Date.now();
+    await c.env.DB.prepare(
+      `INSERT INTO artifact_reads (user_id, artifact_id, last_seen_seq, last_seen_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (user_id, artifact_id) DO UPDATE SET
+         last_seen_seq = MAX(artifact_reads.last_seen_seq, excluded.last_seen_seq),
+         last_seen_at = excluded.last_seen_at`,
+    )
+      .bind(user.id, artifact.id, seen, now)
+      .run();
+    return c.json({ lastSeenSeq: seen, unread: artifact.head_seq > seen });
+  })
   .post("/:id/share", requireRole("editor"), async (c) => {
     const { isPublic } = await parseJson(c, shareSchema);
+    const actor = c.get("actor");
     const artifact = await findArtifact(c);
     const publicSlug = artifact.public_slug ?? randomString(7);
     await c.env.DB.prepare("UPDATE artifacts SET is_public = ?, public_slug = ? WHERE id = ?")
       .bind(isPublic ? 1 : 0, publicSlug, artifact.id)
       .run();
+    if (actor) {
+      await recordActivity(c.env.DB, {
+        workspaceId: artifact.workspace_id,
+        artifactId: artifact.id,
+        seq: artifact.head_seq,
+        actorType: actor.type,
+        actorId: actor.id,
+        actorName: actor.name,
+        kind: "share_changed",
+        summary: `${actor.name} ${isPublic ? "turned on" : "turned off"} the public link for “${artifact.title}”`,
+        payload: { isPublic },
+      });
+    }
     let closedCount = 0;
     if (!isPublic && artifact.live_viewers > 0) {
       ({ closedCount } = await c.env.ARTIFACT_COORDINATOR.getByName(artifact.id).revokeConnections("access:public"));
@@ -197,26 +339,6 @@ export const artifactRoutes = new Hono<AppEnv>()
       throw new HttpError(actor ? 404 : 401, actor ? "not_found" : "unauthorized");
     }
     return c.env.ARTIFACT_COORDINATOR.getByName(artifact.id).fetch(new Request(target, c.req.raw));
-  })
-  // Agent PATCH: the only content write path besides opt-in edit sessions; serialized by the DO.
-  .patch("/:id", requireRole("editor"), async (c) => {
-    const body = await parseJson(c, patchSchema);
-    const actor = c.get("actor");
-    if (!actor) throw new HttpError(401, "unauthorized");
-    const artifact = await findArtifact(c);
-    const result = await c.env.ARTIFACT_COORDINATOR.getByName(artifact.id).applyAgentPatch({
-      ...body,
-      artifactId: artifact.id,
-      actorId: actor.id,
-      actorName: actor.name,
-      actorType: actor.type,
-    });
-    if (result.conflict) return c.json({ error: "conflict", ...result }, 409);
-    if (result.error) {
-      const status = result.error.code === "not_found" ? 404 : result.error.code === "invalid_base_seq" ? 409 : 422;
-      return c.json({ error: result.error.code, ...result.error.details, headSeq: result.headSeq }, status);
-    }
-    return c.json(result);
   })
   // Opt-in manual editing: the only human path that wakes the DO (spec §4.4).
   .post("/:id/edit-mode", requireRole("editor", { humanOnly: true }), async (c) => {
@@ -288,5 +410,6 @@ export const artifactRoutes = new Hono<AppEnv>()
       },
     });
   })
+  .route("/:id/review-requests", artifactReviewRoutes)
   .route("/:id/comments", commentRoutes)
   .route("/:id/assets", artifactAssetRoutes);

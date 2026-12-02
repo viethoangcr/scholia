@@ -10,17 +10,20 @@ export interface Message {
   authorId: string;
   authorName: string;
   bodyMarkdown: string;
+  choices: string[] | null;
+  answeredChoice: string | null;
   createdAt: number;
 }
 
 export interface Thread {
   id: string;
   status: "open" | "resolved" | "orphaned";
+  anchorKind: "range" | "document";
   anchorSeq: number;
-  startOffsetUtf16: number;
-  endOffsetUtf16: number;
+  startOffsetUtf16: number | null;
+  endOffsetUtf16: number | null;
   sectionHeading: string | null;
-  quoteExact: string;
+  quoteExact: string | null;
   resolvedInSeq: number | null;
   createdByName: string;
   createdAt: number;
@@ -105,7 +108,7 @@ export interface AttentionItem {
   artifactTitle: string;
   artifactSlug: string;
   kind: "orphaned" | "agent_question";
-  quoteExact: string;
+  quoteExact: string | null;
   lastMessage: string;
 }
 
