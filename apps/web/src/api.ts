@@ -31,6 +31,28 @@ export interface Thread {
   messages: Message[];
 }
 
+export interface FolderSummary {
+  id: string;
+  name: string;
+  color: string | null;
+}
+
+export interface Folder extends FolderSummary {
+  workspaceId: string;
+  position: number;
+  createdAt: number;
+  updatedAt: number;
+  artifactCount?: number;
+}
+
+export interface ArtifactActivity {
+  kind: string;
+  summary: string;
+  actorName: string;
+  actorType: "agent" | "user";
+  at: number | null;
+}
+
 export interface Artifact {
   id: string;
   title: string;
@@ -42,8 +64,65 @@ export interface Artifact {
   isPublic: boolean;
   publicSlug: string | null;
   updatedAt: number;
-  updatedByName?: string;
+  updatedByName?: string | null;
   updatedByType?: "agent" | "user";
+  createdByName?: string | null;
+  createdByType?: "agent" | "user";
+  /** UI/UX v2 enrichment (Boards 01–03). */
+  resolvedCommentCount?: number;
+  folderId?: string | null;
+  folder?: FolderSummary | null;
+  isFavorite?: boolean;
+  unread?: boolean;
+  lastSeenSeq?: number;
+  lastActivity?: ArtifactActivity | null;
+  activeEditors?: string[];
+  revisions?: { linesAdded: number; linesDeleted: number };
+}
+
+export interface NeedItem {
+  kind: "agent_question" | "orphaned_comment" | "review_request";
+  artifactId: string;
+  artifactTitle: string;
+  artifactSlug: string;
+  folderId: string | null;
+  threadId?: string;
+  anchorKind?: "range" | "document";
+  quoteExact?: string | null;
+  sectionHeading?: string | null;
+  lastMessage?: string | null;
+  choices?: string[] | null;
+  reviewRequestId?: string;
+  requestedByName?: string | null;
+  updatedAt?: number;
+  createdAt?: number;
+}
+
+export interface SearchResults {
+  query: string;
+  documents: { id: string; title: string; slug: string; folder_name: string | null; snippet: string }[];
+  comments: {
+    id: string;
+    thread_id: string;
+    body_markdown: string;
+    author_name: string;
+    author_type: "user" | "agent";
+    artifact_id: string;
+    artifact_title: string;
+    artifact_slug: string;
+  }[];
+  agents: { id: string; name: string; role: string; kind: "agent" | "person" }[];
+}
+
+export interface ReviewRequest {
+  id: string;
+  artifactId: string;
+  requestedBy: string;
+  requestedByName: string | null;
+  requestedOf: string;
+  status: "pending" | "resolved" | "dismissed";
+  createdAt: number;
+  resolvedAt: number | null;
 }
 
 export interface ArtifactResponse {
@@ -77,6 +156,8 @@ export interface Revision {
   resolvedThreadIds: string[];
   storageTier: "do_sqlite" | "r2";
   byteSize: number;
+  linesAdded?: number;
+  linesDeleted?: number;
   createdAt: number;
 }
 

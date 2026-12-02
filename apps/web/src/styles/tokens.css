@@ -1,0 +1,185 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "tailwindcss";
+
+/*
+ * UI/UX v2 design tokens (docs/specs/artifact-service-ui-ux.html).
+ * Hex values mirror the seven boards; every utility (bg-paper, text-ink, border-line, …)
+ * resolves from here, so a palette change stays in one file.
+ */
+@theme {
+  --color-paper: #f5f4f1;
+  --color-surface: #ffffff;
+  --color-pane: #fbfaf8;
+  --color-rail: #16171b;
+  --color-rail-active: #2a2c33;
+  --color-rail-icon: #b9bcc6;
+
+  --color-ink: #17181c;
+  --color-ink-2: #3f434c;
+  --color-ink-3: #24262b;
+  --color-muted: #626875;
+  --color-faint: #9a9ea8;
+
+  --color-line: #e7e5e1;
+  --color-line-soft: #efede9;
+  --color-field: #e2e0db;
+  --color-field-strong: #dcdad5;
+
+  --color-indigo: #4954d8;
+  --color-indigo-ink: #2f38a8;
+  --color-indigo-deep: #1f2680;
+  --color-indigo-tint: #eef0fd;
+  --color-indigo-line: #c9cef6;
+  --color-indigo-soft: #f6f7fe;
+
+  --color-orange: #d06a12;
+  --color-orange-ink: #8a4208;
+  --color-orange-tint: #ffe2b8;
+  --color-orange-soft: #fff1de;
+  --color-orange-mark: #fbd98e;
+  --color-orange-line: #f3b46e;
+
+  --color-green: #2e7a4e;
+  --color-green-ink: #1f5a3a;
+  --color-green-tint: #e6f3eb;
+
+  --color-red: #b4321f;
+  --color-red-ink: #8f1d13;
+  --color-red-tint: #fbe4df;
+  --color-red-soft: #fdecea;
+
+  --color-paper-2: #f1f0ec;
+  --color-paper-3: #eceae5;
+  --color-selection: #d9ddfb;
+
+  --font-sans: "Geist Variable", Geist, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --shadow-sm: 0 1px 2px rgb(23 24 28 / 0.06);
+  --shadow-md: 0 10px 28px rgb(23 24 28 / 0.08);
+  --shadow-lg: 0 18px 40px rgb(23 24 28 / 0.16);
+  --shadow-popover: 0 20px 44px rgb(23 24 28 / 0.14);
+
+  --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-sheet: sheet-in 0.24s ease both;
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 8px);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  }
+
+  @keyframes sheet-in {
+    from {
+      opacity: 0.4;
+      transform: translateY(16px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p {
+    margin: 0;
+  }
+
+  a {
+    color: var(--color-indigo-ink);
+    text-decoration: none;
+  }
+
+  a:hover {
+    color: var(--color-indigo-deep);
+    text-decoration: underline;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  code,
+  kbd,
+  pre {
+    font-family: var(--font-mono);
+  }
+
+  select {
+    appearance: none;
+    padding-right: 30px;
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23626875' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 14px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-indigo);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--color-selection);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

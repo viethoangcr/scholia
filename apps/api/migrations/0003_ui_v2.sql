@@ -107,8 +107,13 @@ SELECT id, artifact_id, workspace_id, status, anchor_seq, 'range', start_offset_
     section_heading, quote_exact, quote_prefix, quote_suffix, yjs_rel_start_b64, yjs_rel_end_b64,
     resolved_by, resolved_in_seq, resolved_at, created_by, created_by_name, created_at, updated_at
 FROM comment_threads;
+-- comment_messages cascades from the table being rebuilt, so hold its rows aside.
+CREATE TABLE comment_messages_v2_backup AS SELECT * FROM comment_messages;
 DROP TABLE comment_threads;
 ALTER TABLE comment_threads_v2 RENAME TO comment_threads;
+DELETE FROM comment_messages;
+INSERT INTO comment_messages SELECT * FROM comment_messages_v2_backup;
+DROP TABLE comment_messages_v2_backup;
 CREATE INDEX IF NOT EXISTS idx_comments_artifact_status ON comment_threads(artifact_id, status, start_offset_utf16 ASC);
 CREATE INDEX IF NOT EXISTS idx_comments_artifact_kind ON comment_threads(artifact_id, anchor_kind);
 

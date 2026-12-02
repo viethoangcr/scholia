@@ -2,6 +2,8 @@ import type { Element, ElementContent, Properties, Root } from "hast";
 import { type ComponentType, createElement, Fragment, type ReactNode } from "react";
 
 const VOID = new Set(["img", "br", "hr", "input", "col", "area", "source", "wbr"]);
+/** Whitespace between table rows is not valid DOM and React warns about it. */
+const TABLE_STRUCTURAL = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup"]);
 
 const RENAMED: Record<string, string> = {
   className: "className",
@@ -33,8 +35,11 @@ export function toReactProps(properties: Properties): Record<string, unknown> {
 // biome-ignore lint/suspicious/noExplicitAny: component props are element-specific
 export type Components = Record<string, ComponentType<any>>;
 
-function render(node: ElementContent, key: number, components: Components): ReactNode {
-  if (node.type === "text") return node.value;
+function render(node: ElementContent, key: number, components: Components, parentTag?: string): ReactNode {
+  if (node.type === "text") {
+    if (TABLE_STRUCTURAL.has(parentTag ?? "") && node.value.trim() === "") return null;
+    return node.value;
+  }
   if (node.type !== "element") return null;
   const element = node as Element;
   const props: Record<string, unknown> = { ...toReactProps(element.properties), key };
@@ -43,7 +48,7 @@ function render(node: ElementContent, key: number, components: Components): Reac
   if (component) props.node = element;
   const children = VOID.has(element.tagName)
     ? undefined
-    : element.children.map((child, i) => render(child, i, components));
+    : element.children.map((child, i) => render(child, i, components, element.tagName));
   return createElement(component ?? element.tagName, props, ...(children ?? []));
 }
 

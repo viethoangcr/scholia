@@ -76,6 +76,22 @@ describe("folders", () => {
     const movedBody = await json<{ artifact: { folderId: string; folder: { name: string }; headSeq: number } }>(moved);
     expect(movedBody.artifact).toMatchObject({ folderId: folder.id, folder: { name: "Specs" }, headSeq: 1 });
 
+    // A title-only patch keeps the document where it is.
+    const retitled = await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}`, {
+      method: "PATCH",
+      auth: owner.cookie,
+      body: JSON.stringify({ title: "Renamed while filed" }),
+    });
+    expect(retitled.status).toBe(200);
+    const retitledBody = await json<{ artifact: { title: string; folderId: string; folder: { name: string } } }>(
+      retitled,
+    );
+    expect(retitledBody.artifact).toMatchObject({
+      title: "Renamed while filed",
+      folderId: folder.id,
+      folder: { name: "Specs" },
+    });
+
     const list = await json<{ folders: { id: string; artifactCount: number }[] }>(
       await call(`/v1/workspaces/${ws.slug}/folders`, { auth: owner.cookie }),
     );

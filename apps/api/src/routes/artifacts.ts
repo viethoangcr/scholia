@@ -203,19 +203,20 @@ export const artifactRoutes = new Hono<AppEnv>()
     if (isMetadataPatch(raw)) {
       const body = parseJsonValue(raw, metadataSchema);
       const now = Date.now();
-      let folder: FolderRow | null = null;
-      if (body.folderId !== undefined && body.folderId !== null) {
-        folder = await resolveFolder(c.env.DB, artifact.workspace_id, body.folderId);
-      }
+      // Only touch the folder when the caller sent it: a title-only patch must not unfile the document.
+      const movesFolder = body.folderId !== undefined;
+      const nextFolder = movesFolder ? body.folderId : artifact.folder_id;
+      const folder = nextFolder ? await resolveFolder(c.env.DB, artifact.workspace_id, nextFolder) : null;
+      const folderId = folder?.id ?? null;
       await c.env.DB.prepare("UPDATE artifacts SET title = ?, folder_id = ?, updated_at = ? WHERE id = ?")
-        .bind(body.title ?? artifact.title, folder?.id ?? null, now, artifact.id)
+        .bind(body.title ?? artifact.title, folderId, now, artifact.id)
         .run();
       return c.json({
         artifact: artifactDto(
           {
             ...artifact,
             title: body.title ?? artifact.title,
-            folder_id: folder?.id ?? null,
+            folder_id: folderId,
             folder_name: folder?.name ?? null,
             folder_color: folder?.color ?? null,
             updated_at: now,
