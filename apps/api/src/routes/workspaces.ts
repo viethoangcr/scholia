@@ -6,6 +6,9 @@ import { HttpError, parseJson } from "../http";
 import { sha256Hex } from "../lib/crypto";
 import { prefixedId, randomString, uuidv7 } from "../lib/ids";
 import { artifactRoutes } from "./artifacts";
+import { folderRoutes } from "./folders";
+import { reviewRoutes } from "./reviews";
+import { updateRoutes } from "./updates";
 
 const createWorkspaceSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/, "lowercase letters, digits and dashes"),
@@ -179,4 +182,7 @@ export const workspaceRoutes = new Hono<AppEnv>()
       })),
     });
   })
+  .route("/folders", folderRoutes)
+  .route("/review-requests", reviewRoutes)
+  .route("/", updateRoutes)
   .route("/artifacts", artifactRoutes);

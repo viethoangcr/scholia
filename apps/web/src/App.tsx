@@ -13,7 +13,7 @@ const WorkspaceHome = lazy(() => import("./pages/WorkspaceHome").then((m) => ({ 
 
 export function App() {
   return (
-    <Suspense fallback={<div className="center muted">Loading…</div>}>
+    <Suspense fallback={<div className="grid min-h-[60vh] place-items-center p-6 text-muted">Loading…</div>}>
       <Routes />
     </Suspense>
   );
@@ -31,7 +31,7 @@ function Routes() {
 
   const publicMatch = match("/p/:slug", path);
   if (publicMatch?.slug) return <PublicReader slug={publicMatch.slug} />;
-  if (me === undefined) return <div className="center muted">Loading…</div>;
+  if (me === undefined) return <div className="grid min-h-[60vh] place-items-center p-6 text-muted">Loading…</div>;
   if (me === null || path.startsWith("/login")) return <Login onDone={refreshMe} signedIn={!!me} />;
 
   const routes: [string, (p: Record<string, string>) => React.ReactNode][] = [

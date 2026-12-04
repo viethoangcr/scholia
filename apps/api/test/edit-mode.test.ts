@@ -102,7 +102,9 @@ describe("opt-in Yjs edit mode", () => {
     expect(after.contentMarkdown).toBe("# Spec\n\n## 3. Data\nNote: All images are stored in R2.\n\n## 4. Loop\n");
     const moved = after.comments.find((c) => c.id === thread.id);
     expect(moved).toMatchObject({ status: "open", anchorSeq: 2 });
-    expect(after.contentMarkdown.slice(moved?.startOffsetUtf16, moved?.endOffsetUtf16)).toBe("stored in R2");
+    expect(after.contentMarkdown.slice(moved?.startOffsetUtf16 ?? -1, moved?.endOffsetUtf16 ?? -1)).toBe(
+      "stored in R2",
+    );
   });
 
   it("flushes on the idle alarm after the last editor disconnects", async () => {
@@ -150,5 +152,89 @@ describe("opt-in Yjs edit mode", () => {
       headers: { Upgrade: "websocket", authorization: `Bearer ${agent}` },
     });
     expect(asAgent.status).toBe(403);
+  });
+
+  it("tracks active editors and broadcasts session_joined, session_agent_merged and session_left", async () => {
+    const { owner, ws, agent, artifact, editMode } = await setup();
+    const linh = await signup("Linh");
+    const linhEmail = (await json<{ user: { email: string } }>(await call("/v1/me", { auth: linh.cookie }))).user.email;
+    await call(`/v1/workspaces/${ws.slug}/members`, {
+      method: "POST",
+      auth: owner.cookie,
+      body: JSON.stringify({ email: linhEmail, role: "editor" }),
+    });
+
+    const pushRes = await exports.default.fetch(`${BASE}/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/ws`, {
+      headers: { Upgrade: "websocket", cookie: owner.cookie },
+    });
+    expect(pushRes.status).toBe(101);
+    const push = pushRes.webSocket;
+    if (!push) throw new Error("no websocket");
+    const events: { type: string; payload: Record<string, unknown> }[] = [];
+    push.accept();
+    push.addEventListener("message", (event) => {
+      if (typeof event.data === "string") events.push(JSON.parse(event.data));
+    });
+    const waitFor = async (type: string, count = 1) => {
+      for (let i = 0; i < 200 && events.filter((e) => e.type === type).length < count; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(events.filter((e) => e.type === type).length).toBeGreaterThanOrEqual(count);
+    };
+
+    expect(await json(await editMode("live_yjs"))).toEqual({ headSeq: 1, editMode: "live_yjs" });
+    await waitFor("session_joined");
+    const detail = await readArtifact(owner.cookie, ws.slug, artifact.id);
+    expect(detail.artifact).toMatchObject({ editMode: "live_yjs", activeEditors: ["Hoang"] });
+
+    const editor = await connectEditor(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/ws`, owner.cookie);
+    await editor.until(() => editor.text.toString() === DOC);
+
+    const joined = await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/edit-mode`, {
+      method: "POST",
+      auth: linh.cookie,
+      body: JSON.stringify({ mode: "live_yjs" }),
+    });
+    expect(joined.status).toBe(200);
+    await waitFor("session_joined", 2);
+    const twoEditors = await readArtifact(owner.cookie, ws.slug, artifact.id);
+    expect(twoEditors.artifact.activeEditors).toEqual(expect.arrayContaining(["Hoang", "Linh"]));
+
+    const patched = await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}`, {
+      method: "PATCH",
+      auth: agent,
+      body: JSON.stringify({
+        baseSeq: 1,
+        operations: [{ op: "replace_section", headingPath: ["## 3. Data"], content: "All images live in R2.\n" }],
+      }),
+    });
+    expect(await json(patched)).toMatchObject({ mergedIntoEditSession: true });
+    await waitFor("session_agent_merged");
+    const merged = events.find((e) => e.type === "session_agent_merged");
+    expect(merged?.payload).toMatchObject({ heading: "## 3. Data", fromSeq: 1 });
+    expect(Number(merged?.payload.added)).toBeGreaterThan(0);
+
+    editor.socket.close();
+    await waitFor("session_left");
+    expect(events.find((e) => e.type === "session_left")?.payload).toMatchObject({ actorName: "Hoang" });
+
+    expect(await json(await editMode("readonly_comment"))).toMatchObject({
+      editMode: "readonly_comment",
+      headSeq: 2,
+    });
+    const kinds = await (env as unknown as Env).DB.prepare(
+      "SELECT kind FROM activity_events WHERE artifact_id = ? ORDER BY created_at ASC, id ASC",
+    )
+      .bind(artifact.id)
+      .all<{ kind: string }>();
+    expect(kinds.results.map((row) => row.kind)).toEqual(
+      expect.arrayContaining([
+        "edit_session_started",
+        "edit_session_joined",
+        "edit_session_left",
+        "edit_session_flushed",
+      ]),
+    );
+    push.close();
   });
 });

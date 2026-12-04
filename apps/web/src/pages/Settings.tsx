@@ -1,15 +1,30 @@
 import { Check, ChevronLeft } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { type AgentToken, ApiError, api, type Me, type Member, post } from "../api";
+import { type AgentToken, ApiError, api, type Me, type Member, post, type Role } from "../api";
 import { Link } from "../router";
-import { Badge, timeAgo } from "../ui";
+import { AppRail, useShellInfo } from "../shell";
+import { Avatar, Badge, btnDark, btnPrimary, card, copyText, field, timeAgo } from "../ui";
+
+const ROLE_TONE = { owner: "blue", editor: "blue", commenter: "amber", viewer: "neutral" } as const;
+
+const ROLE_CAPABILITY: Record<Role, string> = {
+  owner: "Everything, incl. tokens",
+  editor: "Comment, edit",
+  commenter: "Read and comment",
+  viewer: "Read only",
+};
+
+const dangerButton =
+  "inline-flex min-h-9 items-center rounded-lg border border-[#F0C4BF] bg-surface px-3 text-[13px] font-medium text-red hover:bg-red-soft";
 
 export function Settings({ ws, me }: { ws: string; me: Me }) {
+  const info = useShellInfo(ws);
   const [tab, setTab] = useState<"agents" | "members">("agents");
   const [tokens, setTokens] = useState<AgentToken[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [created, setCreated] = useState<{ name: string; secret: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const role = me.workspaces.find((w) => w.slug === ws || w.id === ws)?.role;
 
   const load = useCallback(() => {
@@ -52,143 +67,228 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
   const active = tokens.filter((t) => !t.revokedAt);
 
   return (
-    <main className="settings">
-      <Link href={`/w/${ws}`} className="crumb muted">
-        <ChevronLeft size={16} /> {ws}
-      </Link>
-      <h1>Agents &amp; members</h1>
-      <div className="tabs" role="tablist">
-        <button type="button" aria-pressed={tab === "agents"} onClick={() => setTab("agents")}>
-          Agents · {active.length}
-        </button>
-        <button type="button" aria-pressed={tab === "members"} onClick={() => setTab("members")}>
-          Members · {members.length}
-        </button>
-      </div>
-      {error ? <p className="error">{error}</p> : null}
+    <div className="flex min-h-screen bg-paper">
+      <AppRail ws={ws} me={me} active="settings" info={info} />
+      <main className="min-w-0 flex-1 overflow-x-hidden max-lg:pb-[60px]">
+        <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-5 px-6 pb-14 pt-7">
+          <Link
+            href={`/w/${ws}`}
+            className="flex min-h-10 w-max items-center gap-1.5 text-[13px] font-medium text-ink-2 hover:text-ink hover:no-underline"
+          >
+            <ChevronLeft size={16} /> {info.workspace?.name ?? ws}
+          </Link>
+          <h1 className="text-[26px] font-bold tracking-[-0.02em]">Agents &amp; members</h1>
 
-      {tab === "agents" ? (
-        <>
-          {created ? (
-            <section className="card token-ready">
-              <h2>
-                <Check size={18} /> “{created.name}” is ready
-              </h2>
-              <p>Copy this token now. We only store its hash, so it won’t be shown again.</p>
-              <div className="copy-field">
-                <code>{created.secret}</code>
-                <button
-                  type="button"
-                  className="button primary"
-                  onClick={() => void navigator.clipboard?.writeText(created.secret)}
+          <div role="tablist" aria-label="Settings sections" className="flex gap-1 border-b border-line">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "agents"}
+              onClick={() => setTab("agents")}
+              className={`-mb-px min-h-11 border-0 border-b-2 bg-transparent px-3.5 text-sm font-semibold ${
+                tab === "agents" ? "border-b-ink text-ink" : "border-b-transparent text-muted"
+              }`}
+            >
+              Agents · {active.length}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "members"}
+              onClick={() => setTab("members")}
+              className={`-mb-px min-h-11 border-0 border-b-2 bg-transparent px-3.5 text-sm font-semibold ${
+                tab === "members" ? "border-b-ink text-ink" : "border-b-transparent text-muted"
+              }`}
+            >
+              Members · {members.length}
+            </button>
+          </div>
+          {error ? <p className="text-[13px] text-red">{error}</p> : null}
+
+          {tab === "agents" ? (
+            <>
+              {created ? (
+                <section
+                  aria-labelledby="new-token"
+                  className="flex flex-col gap-3.5 rounded-xl border border-indigo-line bg-surface p-5"
                 >
-                  Copy token
-                </button>
-              </div>
-              <h3>Add to your agent</h3>
-              <pre className="terminal">
-                {`claude mcp add scholia -e SCHOLIA_API_URL=${apiUrl} -e SCHOLIA_TOKEN=$SCHOLIA_TOKEN \\\n  -- node packages/mcp/dist/index.js --workspace ${ws}`}
-              </pre>
-            </section>
-          ) : null}
-          <section className="card">
-            <div className="row between card-head">
-              <div>
-                <h2>Agent tokens</h2>
-                <p className="muted small">Each token acts with one role across this workspace.</p>
-              </div>
+                  <h2 id="new-token" className="flex items-center gap-2 text-base font-semibold">
+                    <Check size={18} className="text-green" /> “{created.name}” is ready
+                  </h2>
+                  <p className="text-sm text-ink-2">
+                    Copy this token now. We only store its hash, so it won’t be shown again.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <code className="min-w-0 flex-1 basis-[360px] overflow-x-auto whitespace-nowrap rounded-lg border border-line bg-paper px-3.5 py-3 font-mono text-[13px]">
+                      {created.secret}
+                    </code>
+                    <button
+                      type="button"
+                      className={btnPrimary}
+                      onClick={() => {
+                        setCopied(false);
+                        setError(null);
+                        void copyText(created.secret)
+                          .then(() => {
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 1500);
+                          })
+                          .catch(() => setError("Could not copy the token — select it and copy manually."));
+                      }}
+                    >
+                      {copied ? "Copied" : "Copy token"}
+                    </button>
+                  </div>
+                  <details open className="text-[13px]">
+                    <summary className="flex min-h-8 cursor-pointer items-center font-semibold">
+                      Add to your agent
+                    </summary>
+                    <pre className="mt-2 overflow-x-auto rounded-[10px] bg-rail px-4 py-3.5 font-mono text-[12.5px] leading-[1.6] text-[#E6E8EC]">
+                      {`claude mcp add scholia -e SCHOLIA_API_URL=${apiUrl} -e SCHOLIA_TOKEN=$SCHOLIA_TOKEN \\\n  -- node packages/mcp/dist/index.js --workspace ${ws}`}
+                    </pre>
+                  </details>
+                </section>
+              ) : null}
+
+              <section aria-labelledby="agent-tokens" className={`${card} overflow-hidden`}>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                  <div>
+                    <h2 id="agent-tokens" className="text-base font-semibold">
+                      Agent tokens
+                    </h2>
+                    <p className="text-[13px] text-muted">Each token acts with one role across this workspace.</p>
+                  </div>
+                  {role === "owner" ? (
+                    <form className="flex flex-wrap items-center gap-2" onSubmit={createToken}>
+                      <input
+                        name="name"
+                        required
+                        placeholder="Claude Code MCP"
+                        aria-label="Token name"
+                        className={`${field} w-[180px] text-sm`}
+                      />
+                      <select name="role" defaultValue="editor" aria-label="Token role" className={`${field} text-sm`}>
+                        <option value="editor">Editor</option>
+                        <option value="commenter">Commenter</option>
+                        <option value="viewer">Viewer</option>
+                      </select>
+                      <button type="submit" className={btnDark}>
+                        New token
+                      </button>
+                    </form>
+                  ) : null}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-full border-collapse text-sm lg:min-w-[680px]">
+                    <thead>
+                      <tr className="border-t border-line-soft text-left text-xs text-muted">
+                        <th className="px-5 py-2.5 font-medium">Name</th>
+                        <th className="px-3 py-2.5 font-medium">Role</th>
+                        <th className="px-3 py-2.5 font-medium">Last used</th>
+                        <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Expires</th>
+                        <th className="px-5 py-2.5">
+                          <span className="sr-only">Actions</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tokens.map((t) => (
+                        <tr key={t.id} className="border-t border-line-soft">
+                          <td className="px-5 py-3">
+                            <strong className="block font-semibold">{t.name}</strong>
+                            <span className="block max-w-[150px] truncate font-mono text-xs text-muted">
+                              {t.id.slice(0, 12)}…
+                            </span>
+                          </td>
+                          <td className="px-3 py-3">
+                            <span title={ROLE_CAPABILITY[t.role]}>
+                              <Badge tone={ROLE_TONE[t.role]}>
+                                <span className="capitalize">{t.role}</span>
+                              </Badge>
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-ink-2">{t.lastUsedAt ? timeAgo(t.lastUsedAt) : "Never"}</td>
+                          <td className="hidden px-3 py-3 text-ink-2 lg:table-cell">
+                            {t.revokedAt
+                              ? "Revoked"
+                              : t.expiresAt
+                                ? new Date(t.expiresAt).toLocaleDateString()
+                                : "Never"}
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            {!t.revokedAt && role === "owner" ? (
+                              <button
+                                type="button"
+                                className={dangerButton}
+                                onClick={() =>
+                                  void api(`/v1/workspaces/${ws}/tokens/${t.id}`, { method: "DELETE" }).then(load)
+                                }
+                              >
+                                Revoke
+                              </button>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          ) : (
+            <section aria-label="Members" className={`${card} overflow-hidden`}>
               {role === "owner" ? (
-                <form className="row" onSubmit={createToken}>
-                  <input name="name" required placeholder="Claude Code MCP" aria-label="Token name" />
-                  <select name="role" defaultValue="editor" aria-label="Token role">
-                    <option value="editor">Editor</option>
-                    <option value="commenter">Commenter</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
-                  <button type="submit" className="button dark">
-                    New token
+                <form
+                  className="flex flex-wrap items-end gap-2 border-b border-line-soft px-5 py-4"
+                  onSubmit={addMember}
+                >
+                  <label className="flex flex-1 basis-[280px] flex-col gap-1 text-xs text-muted">
+                    Invite by email
+                    <input
+                      name="email"
+                      type="email"
+                      required
+                      placeholder="linh@example.com"
+                      className={`${field} text-sm`}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Role
+                    <select name="role" defaultValue="commenter" className={`${field} text-sm`}>
+                      <option value="owner">Owner</option>
+                      <option value="editor">Editor</option>
+                      <option value="commenter">Commenter</option>
+                      <option value="viewer">Viewer</option>
+                    </select>
+                  </label>
+                  <button type="submit" className={btnDark}>
+                    Invite
                   </button>
                 </form>
               ) : null}
-            </div>
-            <table className="plain-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Role</th>
-                  <th>Last used</th>
-                  <th>Expires</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {tokens.map((t) => (
-                  <tr key={t.id} className={t.revokedAt ? "revoked" : ""}>
-                    <td>
-                      <strong>{t.name}</strong>
-                      <div className="mono small muted">{t.id.slice(0, 12)}…</div>
-                    </td>
-                    <td>
-                      <Badge tone={t.role === "editor" ? "blue" : "amber"}>{t.role}</Badge>
-                    </td>
-                    <td>{t.lastUsedAt ? timeAgo(t.lastUsedAt) : "Never"}</td>
-                    <td>
-                      {t.revokedAt ? "Revoked" : t.expiresAt ? new Date(t.expiresAt).toLocaleDateString() : "Never"}
-                    </td>
-                    <td className="end">
-                      {!t.revokedAt && role === "owner" ? (
-                        <button
-                          type="button"
-                          className="button danger"
-                          onClick={() =>
-                            void api(`/v1/workspaces/${ws}/tokens/${t.id}`, { method: "DELETE" }).then(load)
-                          }
-                        >
-                          Revoke
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        </>
-      ) : (
-        <section className="card">
-          <div className="row between card-head">
-            <h2>Members</h2>
-            {role === "owner" ? (
-              <form className="row" onSubmit={addMember}>
-                <input name="email" type="email" required placeholder="linh@example.com" aria-label="Member email" />
-                <select name="role" defaultValue="commenter" aria-label="Member role">
-                  <option value="owner">Owner</option>
-                  <option value="editor">Editor</option>
-                  <option value="commenter">Commenter</option>
-                  <option value="viewer">Viewer</option>
-                </select>
-                <button type="submit" className="button dark">
-                  Add member
-                </button>
-              </form>
-            ) : null}
-          </div>
-          <table className="plain-table">
-            <tbody>
-              {members.map((m) => (
-                <tr key={m.id}>
-                  <td>
-                    <strong>{m.displayName}</strong>
-                    <div className="muted small">{m.email}</div>
-                  </td>
-                  <td>
-                    <Badge tone={m.role === "owner" || m.role === "editor" ? "blue" : "amber"}>{m.role}</Badge>
-                  </td>
-                  <td className="end">
+              <ul className="m-0 list-none p-0">
+                {members.map((m, i) => (
+                  <li
+                    key={m.id}
+                    className={`flex flex-wrap items-center gap-3 px-5 py-3 ${i > 0 ? "border-t border-line-soft" : ""}`}
+                  >
+                    <Avatar name={m.displayName} size={32} />
+                    <span className="flex flex-1 basis-[200px] flex-col">
+                      <strong className="text-sm font-semibold">{m.displayName}</strong>
+                      <span className="text-xs text-muted">{m.email}</span>
+                    </span>
+                    <span className="hidden w-[220px] flex-none text-[13px] text-ink-2 lg:block">
+                      {ROLE_CAPABILITY[m.role]}
+                    </span>
+                    <span title={ROLE_CAPABILITY[m.role]}>
+                      <Badge tone={ROLE_TONE[m.role]}>
+                        <span className="capitalize">{m.role}</span>
+                      </Badge>
+                    </span>
                     {role === "owner" && m.id !== me.user.id ? (
                       <button
                         type="button"
-                        className="button danger"
+                        className={`${dangerButton} ml-auto`}
                         onClick={() =>
                           void api(`/v1/workspaces/${ws}/members/${m.id}`, { method: "DELETE" })
                             .then(load)
@@ -200,13 +300,13 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
                         Remove
                       </button>
                     ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-    </main>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </main>
+    </div>
   );
 }

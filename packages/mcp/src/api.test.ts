@@ -100,4 +100,58 @@ describe("scholia MCP tools", () => {
     expect(result.isError).toBe(true);
     expect(firstText(result)).toContain("409");
   });
+
+  it("artifact_list forwards folder, unreadOnly and needsAgent filters", async () => {
+    let url = "";
+    const client = await connect(async (input) => {
+      url = String(input);
+      return Response.json({ artifacts: [{ id: "a1", title: "Spec", slug: "spec", headSeq: 3 }] });
+    });
+    const out = firstText(
+      await client.callTool({
+        name: "artifact_list",
+        arguments: { folder: "Specs", unreadOnly: true, needsAgent: true },
+      }),
+    );
+    expect(url).toBe("http://api/v1/workspaces/platform-eng/artifacts?folder=Specs&unreadOnly=true&needsAgent=true");
+    expect(out).toContain('"slug": "spec"');
+  });
+
+  it("artifact_create posts the optional folder", async () => {
+    let body: unknown;
+    const client = await connect(async (_input, init) => {
+      body = JSON.parse(String(init?.body));
+      return Response.json({ artifact: { id: "a2", headSeq: 1 }, urls: {} });
+    });
+    await client.callTool({
+      name: "artifact_create",
+      arguments: { title: "Spec", contentMarkdown: "# Spec", folder: "Specs" },
+    });
+    expect(body).toEqual({ title: "Spec", contentMarkdown: "# Spec", folder: "Specs" });
+  });
+
+  it("artifact_comments asks with choice chips on a document anchor", async () => {
+    let body: unknown;
+    let method = "";
+    const client = await connect(async (_input, init) => {
+      method = init?.method ?? "";
+      body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      return Response.json({ thread: { id: "thr_1" } }, { status: 201 });
+    });
+    await client.callTool({
+      name: "artifact_comments",
+      arguments: {
+        artifactId: "a1",
+        action: "ask",
+        bodyMarkdown: "Which citation style?",
+        choices: ["Footnote", "Inline"],
+      },
+    });
+    expect(method).toBe("POST");
+    expect(body).toEqual({
+      bodyMarkdown: "Which citation style?",
+      anchorKind: "document",
+      choices: ["Footnote", "Inline"],
+    });
+  });
 });
