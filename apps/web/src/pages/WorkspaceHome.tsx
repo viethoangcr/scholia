@@ -276,7 +276,7 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
         </nav>
 
         <main className="min-w-0 flex-[999_1_640px] overflow-x-hidden px-5 pb-12 pt-6 lg:px-9 lg:pb-14 lg:pt-7">
-          <div className="flex max-w-[980px] flex-col gap-7">
+          <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-7">
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative flex flex-1 basis-80 items-center">
                 <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-muted" />

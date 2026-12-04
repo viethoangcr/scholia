@@ -604,11 +604,13 @@ Splitting the frontend into a **Default Read/Comment Bundle** and a **Lazy-Loade
   * **Rendering Existing Comment Highlights:** The client wraps any text range matching an open comment thread's `[start_offset_utf16, end_offset_utf16]` in a highlighted `<mark class="comment-anchor" data-thread-id="thr_01J9X2A">`. Clicking the highlight focuses the corresponding comment card in the right-hand margin (exactly like Google Docs).
   * **Creating a New Comment on Selection:** When a user selects text across any block(s) with their mouse, a floating **"Add Comment" / "Ask Agent"** pill appears above the selection. Clicking it reads the selection's exact UTF-16 start and end offsets from the DOM nodes' `data-utf16-start` attributes, extracts `quote_exact` + 48-character `quote_prefix` and `quote_suffix` from `content_markdown`, and submits the comment to `POST /v1/workspaces/:ws/artifacts/:id/comments`.
 
-### 5.2 Lazy-Loaded Bundle: CodeMirror 6 + `y-codemirror.next` (Loaded Only on "Edit")
+### 5.2 Lazy-Loaded Bundle: Full Markdown Editor — CodeMirror 6 + `y-codemirror.next` (Loaded Only on "Edit")
 
-* Board 04 keeps the in-place editor: CodeMirror 6 **Live Preview** over `y-codemirror.next`, with plain Markdown in `Y.Text`. Nothing about the editor model changes in UI/UX v2 — the same UTF-16 anchor shifting and agent-patch merging from §4.4 applies.
-* Loaded via dynamic `const { mountCollaborativeEditor } = await import("./editor/cm6-live-preview")` only when a user with `owner` or `editor` permissions clicks **"Edit"**.
-* Provides the full **CodeMirror 6 Obsidian Live-Preview** editing experience (slash commands `/`, cursor-aware syntax folding, live GFM table editor, drag-and-drop R2 image upload, `75ms` `Y.mergeUpdates()` batching, and `Y.UndoManager` origin isolation).
+* Board 04 keeps the in-place editor: CodeMirror 6 over `y-codemirror.next`, with plain Markdown in `Y.Text`. Nothing about the editor model changes in UI/UX v2 — the same UTF-16 anchor shifting and agent-patch merging from §4.4 applies.
+* Loaded via dynamic `const { mountCollaborativeEditor } = await import("./editor/cm6-markdown")` only when a user with `owner` or `editor` permissions clicks **"Edit"**.
+* The editor is a **full Markdown editor**: no syntax is hidden or half-rendered. Headings, emphasis, code, GFM tables, lists, links, callouts and `@mentions` keep every token visible, syntax-highlighted in Geist Mono; only open comment anchors are painted as highlights (with margin bubbles).
+* A **Write | Split | Preview** segmented control in the editor header switches between the source editor (default), source + rendered `MarkdownView` side by side, and the fully rendered document. CodeMirror stays mounted across modes so the Yjs session is never torn down.
+* Editing affordances stay on the source: slash commands `/`, cursor-aware GFM table editing, drag-and-drop R2 image upload, `75ms` `Y.mergeUpdates()` batching, and `Y.UndoManager` origin isolation.
 * Board 04 additions are presentation only: a live session panel, remote cursors, and an agent-merge banner driven by `session_agent_merged` (no pre-edit signal).
 
 ### 5.3 Workspace shell and stateless boards

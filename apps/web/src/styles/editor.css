@@ -12,9 +12,9 @@
   outline: none;
   background: transparent;
   color: var(--color-ink-3);
-  font-family: var(--font-sans);
-  font-size: 17px;
-  line-height: 1.72;
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  line-height: 1.75;
 }
 
 .cm-host .cm-editor.cm-focused {
@@ -95,9 +95,20 @@
   font-weight: 500;
 }
 
-.cm-host .cm-callout-line {
-  background: var(--color-indigo-soft);
-  box-shadow: inset 2px 0 0 var(--color-indigo);
+.cm-host .cm-table-line {
+  background: #faf9f7;
+}
+
+.cm-host .cm-table-pipe {
+  color: var(--color-indigo);
+  font-weight: 600;
+}
+
+.cm-host .cm-callout-token {
+  border-radius: 4px;
+  background: var(--color-indigo-tint);
+  color: var(--color-indigo-ink);
+  font-weight: 600;
 }
 
 .cm-host .cm-comment-bubble {
@@ -124,8 +135,15 @@
   height: 14px;
 }
 
-.cm-host .cm-empty-hint {
-  color: var(--color-faint);
-  pointer-events: none;
-  user-select: none;
+/* The margin bubble needs room outside the text column; phones and narrow tablets do not have it. */
+@media (max-width: 1023px) {
+  .cm-host .cm-comment-bubble {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .cm-host .cm-comment-bubble {
+    right: -30px;
+  }
 }

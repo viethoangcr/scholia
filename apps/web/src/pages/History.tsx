@@ -186,7 +186,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
           </span>
         </header>
 
-        <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-start gap-6 px-5 pb-12 pt-6">
+        <div className="mx-auto flex w-full max-w-[1160px] flex-wrap items-start gap-6 px-5 pb-12 pt-6">
           <section
             aria-label="Revisions"
             className="flex min-w-0 max-w-[400px] flex-[1_1_340px] flex-col gap-2 sm:min-w-[300px]"

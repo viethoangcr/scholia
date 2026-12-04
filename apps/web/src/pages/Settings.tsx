@@ -70,7 +70,7 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
     <div className="flex min-h-screen bg-paper">
       <AppRail ws={ws} me={me} active="settings" info={info} />
       <main className="min-w-0 flex-1 overflow-x-hidden max-lg:pb-[60px]">
-        <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5 px-6 pb-14 pt-7">
+        <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-5 px-6 pb-14 pt-7">
           <Link
             href={`/w/${ws}`}
             className="flex min-h-10 w-max items-center gap-1.5 text-[13px] font-medium text-ink-2 hover:text-ink hover:no-underline"

@@ -19,8 +19,9 @@ import {
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type ArtifactResponse, api, artifactPath, type Me, post, uploadImage, wsUrl } from "../api";
-import type { CollaborativeEditor, EditorCommand, HoverBlock, MentionOption } from "../editor/cm6-live-preview";
+import type { CollaborativeEditor, EditorCommand, HoverBlock, MentionOption } from "../editor/cm6-markdown";
 import { type LiveEvent, useLiveEvents } from "../reader/live";
+import { MarkdownView } from "../reader/MarkdownView";
 import { navigate } from "../router";
 import { AppRail, useShellInfo } from "../shell";
 import { Avatar, btnDark, btnOutline, field, timeAgo } from "../ui";
@@ -90,6 +91,8 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
   const [notice, setNotice] = useState<string | null>(null);
   const [mentions, setMentions] = useState<MentionOption[]>([]);
   const [mentionsReady, setMentionsReady] = useState(false);
+  const [view, setView] = useState<"write" | "split" | "preview">("write");
+  const [liveMarkdown, setLiveMarkdown] = useState("");
   const loaded = data !== null;
   const pathRef = useRef(path);
   pathRef.current = path;
@@ -106,9 +109,14 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
     setHover(null);
     setInTable(false);
     setNotice(null);
+    setView("write");
+    setLiveMarkdown("");
     setEditors([me.user.displayName]);
     api<ArtifactResponse>(path).then((next) => {
-      if (pathRef.current === path) setData(next);
+      if (pathRef.current === path) {
+        setData(next);
+        setLiveMarkdown(next.contentMarkdown);
+      }
     });
   }, [path, id]);
 
@@ -170,7 +178,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
     let cancelled = false;
     // Ensure the session is live (idempotent), then lazy-load the editor bundle.
     post(`${path}/edit-mode`, { mode: "live_yjs" })
-      .then(() => import("../editor/cm6-live-preview"))
+      .then(() => import("../editor/cm6-markdown"))
       .then(({ mountCollaborativeEditor }) => {
         if (cancelled || !host.current) return;
         setEvents([{ id: "start", label: "You started editing", at: Date.now(), tone: "orange" }]);
@@ -193,6 +201,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
           onSlash: handleSlash,
           onHoverBlock: handleHover,
           onNotice: setNotice,
+          onDocChange: setLiveMarkdown,
           onStatus: (next, reason) => {
             setStatus(next);
             if (next === "closed" && reason === "edit_session_closed") navigate(`/w/${ws}/a/${id}`);
@@ -232,6 +241,10 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
       pushEvent(`${name} left`, "orange");
     }
   });
+
+  useEffect(() => {
+    if (view !== "preview") editor.current?.view.requestMeasure();
+  }, [view]);
 
   async function done() {
     setFinishing(true);
@@ -374,7 +387,25 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
               {status === "synced" ? "All changes saved" : status === "closed" ? "Disconnected" : "Connecting…"}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 max-lg:w-full max-lg:justify-end">
+            <fieldset
+              aria-label="Editor view"
+              className="m-0 flex gap-0.5 rounded-lg border-0 bg-paper-3 p-[3px] max-lg:order-2"
+            >
+              {(["write", "split", "preview"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={view === mode}
+                  onClick={() => setView(mode)}
+                  className={`min-h-8 rounded-md border-0 px-2.5 text-xs font-medium ${
+                    view === mode ? "bg-surface text-ink shadow-sm" : "text-ink-2 hover:text-ink"
+                  }`}
+                >
+                  {mode === "write" ? "Write" : mode === "split" ? "Split" : "Preview"}
+                </button>
+              ))}
+            </fieldset>
             <div className="flex items-center" title={`Editing now: ${editors.join(", ")}`}>
               {editors.map((name, index) => (
                 <span
@@ -394,7 +425,9 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
 
         <div className="flex min-h-0 flex-1 flex-wrap items-stretch">
           <main className="relative min-w-0 flex-[999_1_640px] bg-surface pb-24">
-            <div className="sticky top-0 z-[3] flex justify-center px-4 py-3 max-lg:justify-start max-lg:overflow-x-auto max-lg:px-2.5 max-lg:py-2">
+            <div
+              className={`sticky top-0 z-[3] flex justify-center px-4 py-3 max-lg:justify-start max-lg:overflow-x-auto max-lg:px-2.5 max-lg:py-2 ${view === "preview" ? "hidden" : ""}`}
+            >
               <div
                 role="toolbar"
                 aria-label="Format"
@@ -528,9 +561,22 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
               </div>
             ) : null}
 
-            <article className="mx-auto box-content max-w-[760px] pt-6 pl-[72px] pr-[88px] text-[17px] leading-[1.72] text-ink-3 max-lg:px-[18px] max-lg:text-base">
-              <div ref={host} className="cm-host" data-testid="cm-host" />
-            </article>
+            <div
+              className={`mx-auto w-full px-6 pb-16 pt-6 max-lg:px-3 ${
+                view === "split" ? "max-w-[1440px]" : view === "preview" ? "max-w-[900px]" : "max-w-[900px]"
+              }`}
+            >
+              <div className={view === "split" ? "grid min-w-0 gap-10 lg:grid-cols-2" : "min-w-0"}>
+                <div className={`min-w-0 ${view === "preview" ? "hidden" : ""}`}>
+                  <div ref={host} className="cm-host" data-testid="cm-host" />
+                </div>
+                {view !== "write" ? (
+                  <div className="min-w-0 border-line-soft text-[16px] leading-[1.72] text-ink-3 lg:border-l lg:pl-10">
+                    <MarkdownView source={liveMarkdown} highlights={[]} />
+                  </div>
+                ) : null}
+              </div>
+            </div>
           </main>
 
           <aside className="flex min-w-[300px] max-w-[400px] flex-[1_1_340px] flex-col gap-4 border-l border-line bg-pane px-4 py-5 max-lg:max-w-none max-lg:flex-[1_1_100%] max-lg:border-l-0 max-lg:border-t">

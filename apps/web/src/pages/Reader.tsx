@@ -86,6 +86,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
   const docRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const loadTicket = useRef(0);
   const pathRef = useRef(path);
   pathRef.current = path;
@@ -113,6 +114,19 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
     const onHash = () => setHash(window.location.hash);
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  // The selection toolbar must never outlive the selection it points at.
+  useEffect(() => {
+    const onSelectionChange = () => {
+      const sel = window.getSelection();
+      const text = sel?.toString().trim() ?? "";
+      if (text && !sel?.isCollapsed) return;
+      if (toolbarRef.current?.contains(document.activeElement)) return;
+      setSelection((current) => (current ? null : current));
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
   }, []);
 
   // On a phone the comment sheet covers the reader, so it takes focus and gives it back.
@@ -912,6 +926,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
 
       {selection ? (
         <div
+          ref={toolbarRef}
           className="fixed z-[60] flex -translate-x-1/2 -translate-y-full gap-0.5 rounded-[11px] bg-rail p-1 shadow-[0_10px_30px_rgba(23,24,28,0.22)] max-lg:max-w-[calc(100vw-24px)] max-lg:flex-wrap"
           role="toolbar"
           aria-label="Selection"

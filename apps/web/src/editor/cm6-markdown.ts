@@ -1,7 +1,7 @@
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { StateEffect } from "@codemirror/state";
 import {
@@ -81,10 +81,10 @@ const mentionCompletion = (mentions: MentionOption[]) => (context: CompletionCon
 };
 
 const livePreviewStyle = HighlightStyle.define([
-  { tag: tags.heading1, fontSize: "1.8em", fontWeight: "800", lineHeight: "1.2", color: "#17181C" },
-  { tag: tags.heading2, fontSize: "1.4em", fontWeight: "700", lineHeight: "1.25", color: "#17181C" },
-  { tag: tags.heading3, fontSize: "1.2em", fontWeight: "700", lineHeight: "1.3", color: "#17181C" },
-  { tag: tags.heading4, fontSize: "1.05em", fontWeight: "700", lineHeight: "1.35", color: "#17181C" },
+  { tag: tags.heading1, fontSize: "1.5em", fontWeight: "800", lineHeight: "1.3", color: "#17181C" },
+  { tag: tags.heading2, fontSize: "1.3em", fontWeight: "700", lineHeight: "1.35", color: "#17181C" },
+  { tag: tags.heading3, fontSize: "1.15em", fontWeight: "700", lineHeight: "1.4", color: "#17181C" },
+  { tag: tags.heading4, fontSize: "1.05em", fontWeight: "700", lineHeight: "1.45", color: "#17181C" },
   { tag: tags.strong, fontWeight: "700", color: "#17181C" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strikethrough, textDecoration: "line-through", color: "#626875" },
@@ -105,93 +105,46 @@ const livePreviewStyle = HighlightStyle.define([
 const refreshAnchors = StateEffect.define<null>();
 const anchorMark = Decoration.mark({ class: "cm-comment-anchor" });
 
-/** Formatting markers that are hidden on inactive lines (Obsidian Live Preview). */
-const HIDDEN_MARKS = new Set([
-  "HeaderMark",
-  "EmphasisMark",
-  "StrongMark",
-  "StrikethroughMark",
-  "CodeMark",
-  "QuoteMark",
-  "LinkMark",
-  "URL",
-  "Escape",
-]);
-
-function activeLineNumbers(view: EditorView): Set<number> {
-  const lines = new Set<number>();
-  for (const range of view.state.selection.ranges) lines.add(view.state.doc.lineAt(range.head).number);
-  return lines;
-}
-
-const livePreview = ViewPlugin.fromClass(
+/** Pipe tables and Obsidian callout markers stay visible, only coloured (full Markdown source). */
+const markdownTokens = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
     constructor(view: EditorView) {
       this.decorations = this.build(view);
     }
     update(update: ViewUpdate) {
-      if (update.docChanged || update.selectionSet || update.viewportChanged) {
-        this.decorations = this.build(update.view);
-      }
+      if (update.docChanged || update.viewportChanged) this.decorations = this.build(update.view);
     }
     build(view: EditorView): DecorationSet {
       const ranges: { from: number; to: number; value: Decoration }[] = [];
-      const active = activeLineNumbers(view);
-      for (const visible of view.visibleRanges) {
-        syntaxTree(view.state).iterate({
-          from: visible.from,
-          to: visible.to,
-          enter: (node) => {
-            if (!HIDDEN_MARKS.has(node.name) || node.to <= node.from) return;
-            if (active.has(view.state.doc.lineAt(node.from).number)) return;
-            // Block markers keep their trailing space visible unless it is hidden with them.
-            const eatsSpace = node.name === "HeaderMark" || node.name === "QuoteMark";
-            const to = eatsSpace && view.state.doc.sliceString(node.to, node.to + 1) === " " ? node.to + 1 : node.to;
-            ranges.push({ from: node.from, to, value: Decoration.replace({}) });
-          },
-        });
-      }
-      return Decoration.set(
-        ranges.map((range) => range.value.range(range.from, range.to)),
-        true,
-      );
-    }
-  },
-  { decorations: (plugin) => plugin.decorations },
-);
-
-/** Callout lines (`> [!NOTE]`) get the reader's callout background inside the editor. */
-const calloutLines = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet;
-    constructor(view: EditorView) {
-      this.decorations = this.build(view);
-    }
-    update(update: ViewUpdate) {
-      if (update.docChanged || update.selectionSet || update.viewportChanged)
-        this.decorations = this.build(update.view);
-    }
-    build(view: EditorView): DecorationSet {
-      const ranges: { from: number; to: number; value: Decoration }[] = [];
-      const active = activeLineNumbers(view);
       for (const visible of view.visibleRanges) {
         let pos = visible.from;
         while (pos <= visible.to) {
           const line = view.state.doc.lineAt(pos);
-          const marker = /^>\s*\[!\w+\][+-]?/.exec(line.text);
-          if (marker) {
-            ranges.push({ from: line.from, to: line.from, value: Decoration.line({ class: "cm-callout-line" }) });
-            if (!active.has(line.number)) {
-              ranges.push({ from: line.from, to: line.from + marker[0].length, value: Decoration.replace({}) });
+          if (/^\s*\|/.test(line.text)) {
+            ranges.push({ from: line.from, to: line.from, value: Decoration.line({ class: "cm-table-line" }) });
+            for (let i = line.text.indexOf("|"); i >= 0; i = line.text.indexOf("|", i + 1)) {
+              ranges.push({
+                from: line.from + i,
+                to: line.from + i + 1,
+                value: Decoration.mark({ class: "cm-table-pipe" }),
+              });
             }
+          }
+          const callout = /^\s*>\s*\[![\w]+\][+-]?/.exec(line.text);
+          if (callout) {
+            ranges.push({
+              from: line.from + callout.index,
+              to: line.from + callout.index + callout[0].length,
+              value: Decoration.mark({ class: "cm-callout-token" }),
+            });
           }
           if (line.to >= view.state.doc.length) break;
           pos = line.to + 1;
         }
       }
       return Decoration.set(
-        ranges.map((range) => range.value.range(range.from, range.to)),
+        ranges.sort((a, b) => a.from - b.from || a.to - b.to).map((range) => range.value.range(range.from, range.to)),
         true,
       );
     }
@@ -371,45 +324,6 @@ function blockAt(view: EditorView, lineNumber: number): { from: number; to: numb
   return { from, to, text: doc.sliceString(from, to) };
 }
 
-class EmptyHint extends WidgetType {
-  toDOM() {
-    const hint = document.createElement("span");
-    hint.className = "cm-empty-hint";
-    hint.textContent = "Type / for blocks, @ to mention a person or agent";
-    return hint;
-  }
-  ignoreEvent() {
-    return true;
-  }
-}
-
-/** Board 04 empty-line hint, shown on the active empty line (not merely an empty document). */
-const emptyLineHint = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet;
-    constructor(view: EditorView) {
-      this.decorations = this.build(view);
-    }
-    update(update: ViewUpdate) {
-      if (update.docChanged || update.selectionSet) this.decorations = this.build(update.view);
-    }
-    build(view: EditorView): DecorationSet {
-      const ranges: { from: number; value: Decoration }[] = [];
-      for (const range of view.state.selection.ranges) {
-        const line = view.state.doc.lineAt(range.head);
-        if (line.text.trim() === "") {
-          ranges.push({ from: line.to, value: Decoration.widget({ widget: new EmptyHint(), side: 1 }) });
-        }
-      }
-      return Decoration.set(
-        ranges.map((range) => range.value.range(range.from)),
-        true,
-      );
-    }
-  },
-  { decorations: (plugin) => plugin.decorations },
-);
-
 const COLORS = ["#B45309", "#1F7A4D", "#7C3AED", "#BE123C", "#0E7490"];
 
 /**
@@ -433,6 +347,8 @@ export function mountCollaborativeEditor(options: {
   onHoverBlock?: (block: HoverBlock | null) => void;
   mentions?: MentionOption[];
   onNotice?: (message: string) => void;
+  /** Fires on every local or remote document change, for Write/Split/Preview. */
+  onDocChange?: (markdown: string) => void;
 }): CollaborativeEditor {
   const doc = new Y.Doc();
   const text = doc.getText("markdown");
@@ -578,16 +494,15 @@ export function mountCollaborativeEditor(options: {
         ...yUndoManagerKeymap,
         ...defaultKeymap,
       ]),
-      livePreview,
-      calloutLines,
+      markdownTokens,
       mentionChips,
-      emptyLineHint,
       commentHighlights(doc, pinned),
       EditorView.updateListener.of((update) => {
         if (!update.selectionSet && !update.docChanged) return;
         const line = update.state.doc.lineAt(update.state.selection.main.head);
         options.onTableContext?.(line.text.trimStart().startsWith("|"));
         reportSlash(update.state);
+        if (update.docChanged) options.onDocChange?.(update.state.doc.toString());
       }),
       markdown({ base: markdownLanguage, codeLanguages: languages }),
       syntaxHighlighting(livePreviewStyle),
