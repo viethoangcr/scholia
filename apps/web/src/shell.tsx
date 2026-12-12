@@ -1,7 +1,8 @@
-import { Bell, FileText, Home, Search, Sparkles } from "lucide-react";
+import { Bell, FileText, Home, Monitor, Moon, Search, Sparkles, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Me, type NeedItem, type Workspace } from "./api";
 import { Link, navigate } from "./router";
+import { useTheme } from "./theme";
 
 export interface ShellInfo {
   workspace: Workspace | null;
@@ -44,6 +45,9 @@ const railShell =
 
 /** 64px dark icon rail shared by boards 01–06 (UI/UX v2). */
 export function AppRail({ ws, me, active, info }: { ws: string; me: Me; active: RailActive; info: ShellInfo }) {
+  const { mode, cycle } = useTheme();
+  const ThemeIcon = mode === "dark" ? Moon : mode === "light" ? Sun : Monitor;
+  const themeLabel = mode === "dark" ? "Theme: Dark" : mode === "light" ? "Theme: Light" : "Theme: System";
   const slug = info.workspace?.slug ?? ws;
   const mark = slug
     .split("-")
@@ -78,6 +82,15 @@ export function AppRail({ ws, me, active, info }: { ws: string; me: Me; active: 
         <Search size={20} />
       </RailLink>
       <div className="mt-auto flex flex-col items-center gap-1.5 max-lg:mt-0 max-lg:flex-row">
+        <button
+          type="button"
+          onClick={cycle}
+          aria-label={`${themeLabel} (click to switch)`}
+          title={`${themeLabel} (click to switch)`}
+          className="relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-rail-icon hover:bg-rail-active hover:text-white"
+        >
+          <ThemeIcon size={20} />
+        </button>
         <RailLink to={`/w/${ws}/settings`} label="Agents and members" active={active === "settings"}>
           <Sparkles size={20} />
         </RailLink>

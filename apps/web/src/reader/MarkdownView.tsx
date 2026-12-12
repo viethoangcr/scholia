@@ -22,6 +22,8 @@ import {
   useState,
 } from "react";
 import { assetUrl } from "../api";
+import { Select } from "../components/Select";
+import { useTheme } from "../theme";
 
 const iconButton =
   "inline-flex items-center justify-center gap-1.5 min-h-[34px] rounded-lg border-0 bg-transparent px-2 text-[12.5px] font-medium text-ink-2 hover:bg-paper-2";
@@ -64,17 +66,20 @@ type Token = { content: string; color?: string };
 /** Shiki is loaded on demand, only for documents that contain code blocks. */
 function useShikiTokens(code: string, lang: string): Token[][] | null {
   const [tokens, setTokens] = useState<Token[][] | null>(null);
+  const { resolved } = useTheme();
   useEffect(() => {
     if (!lang || lang === "diff" || lang === "text") return;
     let alive = true;
     import("shiki")
-      .then(({ codeToTokens }) => codeToTokens(code, { lang: lang as "ts", theme: "github-light" }))
+      .then(({ codeToTokens }) =>
+        codeToTokens(code, { lang: lang as "ts", theme: resolved === "dark" ? "github-dark" : "github-light" }),
+      )
       .then((result) => alive && setTokens(result.tokens))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [code, lang]);
+  }, [code, lang, resolved]);
   return tokens;
 }
 
@@ -137,11 +142,16 @@ function MermaidDiagram({ code, ...rest }: { code: string }) {
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const { resolved } = useTheme();
   useEffect(() => {
     let alive = true;
     import("mermaid")
       .then(async ({ default: mermaid }) => {
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral" });
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: resolved === "dark" ? "dark" : "neutral",
+        });
         const { svg: out } = await mermaid.render(`mermaid-${++mermaidCounter}`, code);
         if (alive) setSvg(out);
       })
@@ -149,7 +159,7 @@ function MermaidDiagram({ code, ...rest }: { code: string }) {
     return () => {
       alive = false;
     };
-  }, [code]);
+  }, [code, resolved]);
   return (
     <figure className="mermaid" {...rest}>
       <div className="code-toolbar">
@@ -280,23 +290,19 @@ function SortableTable({ node, children, ...props }: WithNode<"table">) {
       <div className="code-toolbar">
         <span className="flex items-center gap-1.5 text-[12.5px] text-muted">
           Sort
-          <select
-            aria-label="Sort by column"
+          <Select
+            size="sm"
+            ariaLabel="Sort by column"
             value={sort ? String(sort.col) : ""}
-            onChange={(event) => {
-              const next = event.target.value;
-              setSort(next === "" ? null : { col: Number(next), dir: 1 });
-            }}
-            className="h-7 rounded-md border border-field bg-surface pl-2 pr-7 text-xs leading-none text-ink"
-          >
-            <option value="">None</option>
-            {headers.map((header, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: repeated header labels are distinguished by position
-              <option key={`${index}-${header}`} value={index}>
-                {header || `Column ${index + 1}`}
-              </option>
-            ))}
-          </select>
+            onChange={(next) => setSort(next === "" ? null : { col: Number(next), dir: 1 })}
+            options={[
+              { value: "", label: "None" },
+              ...headers.map((header, index) => ({
+                value: String(index),
+                label: header || `Column ${index + 1}`,
+              })),
+            ]}
+          />
           {sort ? (
             <button
               type="button"

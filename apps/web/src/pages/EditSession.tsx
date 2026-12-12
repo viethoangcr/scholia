@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type ArtifactResponse, api, artifactPath, type Me, post, uploadImage, wsUrl } from "../api";
+import { Select } from "../components/Select";
 import type { CollaborativeEditor, EditorCommand, HoverBlock, MentionOption } from "../editor/cm6-markdown";
 import { type LiveEvent, useLiveEvents } from "../reader/live";
 import { MarkdownView } from "../reader/MarkdownView";
@@ -433,18 +434,18 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
                 aria-label="Format"
                 className="flex flex-wrap items-center gap-0.5 rounded-xl border border-line bg-surface p-[5px] shadow-[0_8px_24px_rgba(23,24,28,0.08)]"
               >
-                <select
-                  className="h-[34px] cursor-pointer rounded-lg border-0 bg-transparent pl-2.5 pr-7 text-[13px] font-medium outline-none hover:bg-paper-2"
-                  aria-label="Paragraph style"
-                  defaultValue="paragraph"
-                  onChange={(event) => {
-                    editor.current?.run(event.target.value === "heading" ? "heading" : "paragraph");
-                    event.currentTarget.value = "paragraph";
+                <Select
+                  size="ghost"
+                  ariaLabel="Paragraph style"
+                  value="paragraph"
+                  onChange={(next) => {
+                    editor.current?.run(next === "heading" ? "heading" : "paragraph");
                   }}
-                >
-                  <option value="paragraph">Paragraph</option>
-                  <option value="heading">Heading</option>
-                </select>
+                  options={[
+                    { value: "paragraph", label: "Paragraph" },
+                    { value: "heading", label: "Heading" },
+                  ]}
+                />
                 <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
                 <button
                   type="button"
@@ -583,8 +584,8 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
             <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
               <h2 className="text-sm font-bold">Live session</h2>
               <p className="text-[13.5px] leading-[1.55] text-ink-2">
-                Readers still see <span className="font-mono">seq {headSeq}</span>. Your session becomes{" "}
-                <strong className="font-semibold">seq {headSeq + 1}</strong> when the last editor clicks Done — or 60 s
+                Readers still see <span className="font-mono">v{headSeq}</span>. Your session becomes{" "}
+                <strong className="font-semibold">v{headSeq + 1}</strong> when the last editor clicks Done — or 60 s
                 after everyone leaves.
               </p>
               <ol className="flex list-none flex-col gap-2.5 text-[13px]">

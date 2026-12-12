@@ -96,6 +96,88 @@
   }
 }
 
+:root {
+  color-scheme: light;
+  --color-quote-bg: #fff6e8;
+  --color-quote-active: #ffe9c9;
+  --color-quote-ink: #5a4a33;
+  --color-callout-info-border: #dde1fa;
+  --color-callout-info-ink: #2b2e52;
+  --color-callout-tip-bg: #f3fbf6;
+  --color-callout-tip-border: #bfe3ce;
+  --color-callout-warn-bg: #fff8ec;
+  --color-callout-warn-border: #f4d3a6;
+  --color-callout-danger-border: #f0c4bf;
+  --color-table-head: #faf9f7;
+  --color-table-toolbar: #fafbfc;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #111216;
+  --color-surface: #181a20;
+  --color-pane: #14161b;
+  --color-rail: #0c0d10;
+  --color-rail-active: #252832;
+  --color-rail-icon: #9ca1b0;
+
+  --color-ink: #f0f1f5;
+  --color-ink-2: #c4c8d4;
+  --color-ink-3: #e0e3ec;
+  --color-muted: #8e94a4;
+  --color-faint: #636978;
+
+  --color-line: #272a33;
+  --color-line-soft: #1f222a;
+  --color-field: #2e323d;
+  --color-field-strong: #3b404e;
+
+  --color-indigo: #7480ff;
+  --color-indigo-ink: #a5afff;
+  --color-indigo-deep: #c5ccff;
+  --color-indigo-tint: #23284d;
+  --color-indigo-line: #3b4482;
+  --color-indigo-soft: #1a1e38;
+
+  --color-orange: #f08a2c;
+  --color-orange-ink: #ffc078;
+  --color-orange-tint: #3d2814;
+  --color-orange-soft: #2e1f11;
+  --color-orange-mark: #6b4218;
+  --color-orange-line: #9a5b1e;
+
+  --color-green: #45a86d;
+  --color-green-ink: #8ce0ad;
+  --color-green-tint: #173324;
+
+  --color-red: #e55b47;
+  --color-red-ink: #ffb0a3;
+  --color-red-tint: #3d1d19;
+  --color-red-soft: #2e1613;
+
+  --color-paper-2: #1f2229;
+  --color-paper-3: #252831;
+  --color-selection: #2a3166;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-md: 0 10px 28px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 18px 40px rgb(0 0 0 / 0.55);
+  --shadow-popover: 0 20px 44px rgb(0 0 0 / 0.6);
+
+  --color-quote-bg: #2e2315;
+  --color-quote-active: #47331a;
+  --color-quote-ink: #f0d7b4;
+  --color-callout-info-border: #303769;
+  --color-callout-info-ink: #c6ceff;
+  --color-callout-tip-bg: #14291e;
+  --color-callout-tip-border: #28573d;
+  --color-callout-warn-bg: #2c2011;
+  --color-callout-warn-border: #66461c;
+  --color-callout-danger-border: #692922;
+  --color-table-head: #1f222a;
+  --color-table-toolbar: #1b1e25;
+}
+
 @layer base {
   html,
   body,

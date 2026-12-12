@@ -218,7 +218,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
                     }`}
                   >
                     <span className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-ink-2">seq {r.seq}</span>
+                      <span className="font-mono text-xs text-ink-2">v{r.seq}</span>
                       <Badge tone={r.authorType === "agent" ? "blue" : r.authorType === "user" ? "amber" : "neutral"}>
                         {r.authorType === "agent" ? "Agent" : r.authorType === "user" ? "Person" : "System"}
                       </Badge>
@@ -245,7 +245,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
                 <div className={`${card} flex flex-wrap items-start justify-between gap-4 p-5`}>
                   <div className="flex min-w-0 flex-col gap-1.5">
                     <span className="font-mono text-xs text-muted">
-                      seq {payload.parentSeq} → {payload.seq} · base {payload.parentSeq} · {timeAgo(payload.createdAt)}
+                      v{payload.parentSeq} → v{payload.seq} · {timeAgo(payload.createdAt)}
                       {payload.storageTier === "r2" ? " · archived in R2" : ""}
                     </span>
                     <h2 className="text-xl tracking-[-0.01em]">{payload.label ?? "Update"}</h2>
@@ -278,7 +278,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
                         disabled={restoring || !payload || payload.seq !== selected}
                         onClick={() => void restore(payload.seq)}
                       >
-                        {restoring ? "Restoring…" : `Restore as seq ${headSeq + 1}`}
+                        {restoring ? "Restoring…" : `Restore as v${headSeq + 1}`}
                       </button>
                     ) : null}
                   </div>
@@ -315,7 +315,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
 
                 <section className={`${card} overflow-hidden`}>
                   <div className="flex flex-wrap items-center gap-2 border-b border-line bg-pane px-3.5 py-2.5">
-                    <span className="flex-1 font-mono text-xs text-ink-2">seq-{payload.seq}.md</span>
+                    <span className="flex-1 font-mono text-xs text-ink-2">v{payload.seq}.md</span>
                     <fieldset aria-label="Diff view" className="flex min-w-0 gap-0.5 rounded-lg bg-paper-3 p-[3px]">
                       <button
                         type="button"
@@ -370,7 +370,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
                   ) : (
                     <div className="px-6 py-5 text-[16px] leading-[1.7]">
                       <p className="mb-4 text-[12.5px] text-muted">
-                        Showing seq {payload.seq} as published — this is the clean snapshot, not a diff.
+                        Showing v{payload.seq} as published — this is the clean snapshot, not a diff.
                       </p>
                       <MarkdownView source={payload.markdownSnapshot} highlights={[]} />
                     </div>

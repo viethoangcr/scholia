@@ -77,7 +77,7 @@ export function formatBytes(bytes: number): string {
 export const btnBase =
   "inline-flex items-center justify-center gap-[7px] min-h-10 whitespace-nowrap rounded-[9px] px-3.5 text-[13.5px] font-semibold no-underline";
 
-export const btnDark = `${btnBase} bg-ink text-white hover:bg-rail-active hover:text-white hover:no-underline`;
+export const btnDark = `${btnBase} bg-ink text-surface hover:opacity-90 hover:text-surface hover:no-underline`;
 export const btnPrimary = `${btnBase} bg-indigo text-white hover:bg-indigo-ink hover:text-white hover:no-underline`;
 export const btnOutline = `${btnBase} border border-field-strong bg-surface text-ink hover:bg-paper hover:text-ink hover:no-underline`;
 
@@ -89,7 +89,7 @@ export const card = "rounded-2xl border border-line bg-surface";
 export const chipOff =
   "min-h-[34px] whitespace-nowrap rounded-full border border-field bg-surface px-3 text-[13px] font-medium text-ink hover:bg-paper";
 export const chipOn =
-  "min-h-[34px] whitespace-nowrap rounded-full border border-ink bg-ink px-3 text-[13px] font-medium text-white";
+  "min-h-[34px] whitespace-nowrap rounded-full border border-ink bg-ink px-3 text-[13px] font-medium text-surface";
 
 export const skeleton = "animate-pulse rounded-lg bg-paper-2";
 
