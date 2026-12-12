@@ -434,7 +434,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
                 className="flex flex-wrap items-center gap-0.5 rounded-xl border border-line bg-surface p-[5px] shadow-[0_8px_24px_rgba(23,24,28,0.08)]"
               >
                 <select
-                  className="h-[34px] cursor-pointer rounded-lg border-0 bg-transparent px-2 text-[13px] font-medium outline-none hover:bg-paper-2"
+                  className="h-[34px] cursor-pointer rounded-lg border-0 bg-transparent pl-2.5 pr-7 text-[13px] font-medium outline-none hover:bg-paper-2"
                   aria-label="Paragraph style"
                   defaultValue="paragraph"
                   onChange={(event) => {

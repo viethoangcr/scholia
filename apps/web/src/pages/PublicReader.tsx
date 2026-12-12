@@ -25,6 +25,7 @@ export function PublicReader({ slug }: { slug: string }) {
     );
   if (!data)
     return <div className="grid min-h-screen place-items-center bg-surface p-6 text-sm text-muted">Loading…</div>;
+  const hasTitleHeading = /^\s*# /.test(data.contentMarkdown);
   return (
     <div className="min-h-screen bg-surface">
       <header className="mx-auto flex w-full max-w-[860px] flex-col gap-2 px-6 pb-8 pt-16 text-ink">
@@ -36,7 +37,11 @@ export function PublicReader({ slug }: { slug: string }) {
           <span className="font-mono text-xs">seq {data.artifact.headSeq}</span>
         </div>
       </header>
-      <article className="mx-auto w-full max-w-[860px] px-6 pb-24 text-[17px] leading-[1.72] text-ink-3">
+      <article
+        className={`mx-auto w-full max-w-[860px] px-6 pb-24 text-[17px] leading-[1.72] text-ink-3 ${
+          hasTitleHeading ? "[&>.markdown-body>h1:first-of-type]:hidden" : ""
+        }`}
+      >
         <MarkdownView source={data.contentMarkdown} highlights={[]} />
       </article>
     </div>

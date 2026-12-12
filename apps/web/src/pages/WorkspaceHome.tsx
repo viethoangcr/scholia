@@ -14,7 +14,7 @@ import {
 } from "../api";
 import { Link, navigate, usePath } from "../router";
 import { AppRail, useShellInfo } from "../shell";
-import { btnDark, btnOutline, card, chipOff, chipOn, field, timeAgo } from "../ui";
+import { btnDark, btnOutline, card, chipOff, chipOn, field, skeleton, timeAgo } from "../ui";
 
 type View = "updates" | "favorites" | "recent";
 type Filter = "all" | "unread" | "open" | "agent";
@@ -142,8 +142,22 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
     }
   }
 
-  const canWrite = workspace?.role === "owner" || workspace?.role === "editor";
-  const canReview = !!workspace && workspace.role !== "viewer";
+  const role = workspace?.role ?? me.workspaces.find((w) => w.slug === ws)?.role;
+  const canWrite = role === "owner" || role === "editor";
+  const canReview = !!role && role !== "viewer";
+  const workspaceLabels = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of me.workspaces) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+    return new Map(
+      me.workspaces.map((entry) => {
+        if ((counts.get(entry.name) ?? 0) <= 1) return [entry.id, entry.name];
+        const label = entry.slug.toLowerCase().startsWith(entry.name.toLowerCase())
+          ? entry.slug
+          : `${entry.name} (${entry.slug})`;
+        return [entry.id, label];
+      }),
+    );
+  }, [me.workspaces]);
   const unreadCount = info.unread || (artifacts ?? []).filter((a) => a.unread).length;
   const viewLabel = view === "favorites" ? "Favourites" : view === "recent" ? "Recent" : "Updates";
   const activeFolder = folders.find((f) => f.id === folder);
@@ -162,11 +176,11 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
                 aria-label="Switch workspace"
                 value={ws}
                 onChange={(event) => navigate(`/w/${event.target.value}`)}
-                className="block w-full cursor-pointer rounded border-0 bg-transparent p-0 pr-0 text-[15px] font-bold text-ink [background-image:none] focus-visible:outline-offset-4"
+                className="block w-full cursor-pointer truncate rounded border-0 bg-transparent py-0 pl-0 pr-7 text-[15px] font-bold text-ink [background-position:right_4px_center] focus-visible:outline-offset-4"
               >
                 {me.workspaces.map((entry) => (
                   <option key={entry.id} value={entry.slug}>
-                    {entry.name}
+                    {workspaceLabels.get(entry.id) ?? entry.name}
                   </option>
                 ))}
               </select>
@@ -307,17 +321,20 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
               </button>
             </div>
 
-            <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden" aria-label="Workspace views">
+            <nav
+              className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden"
+              aria-label="Workspace views"
+            >
               {me.workspaces.length > 1 ? (
                 <select
                   aria-label="Switch workspace"
                   value={ws}
                   onChange={(event) => navigate(`/w/${event.target.value}`)}
-                  className="min-h-8 rounded-full border border-field bg-surface px-2 text-[12.5px]"
+                  className="h-8 max-w-[180px] shrink-0 cursor-pointer truncate rounded-full border border-field bg-surface pl-3 pr-7 text-[12.5px] font-medium text-ink"
                 >
                   {me.workspaces.map((entry) => (
                     <option key={entry.id} value={entry.slug}>
-                      {entry.name}
+                      {workspaceLabels.get(entry.id) ?? entry.name}
                     </option>
                   ))}
                 </select>
@@ -415,7 +432,23 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
                 </div>
               </div>
 
-              {artifacts && artifacts.length === 0 ? (
+              {!artifacts ? (
+                <ul className={`${card} list-none overflow-hidden p-0`} aria-busy="true" aria-label="Loading documents">
+                  {[0, 1, 2, 3].map((row) => (
+                    <li
+                      key={row}
+                      className="flex items-center gap-3.5 border-b border-line-soft px-4 py-3.5 last:border-b-0"
+                    >
+                      <span className={`${skeleton} h-9 w-8 flex-none`} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-2">
+                        <span className={`${skeleton} h-4 w-2/5`} />
+                        <span className={`${skeleton} h-3 w-3/5`} />
+                      </div>
+                      <span className={`${skeleton} h-4 w-16 flex-none`} />
+                    </li>
+                  ))}
+                </ul>
+              ) : artifacts.length === 0 ? (
                 <div className={`${card} px-6 py-8 text-center text-sm text-muted`}>
                   {query.trim()
                     ? "No documents match that search."
@@ -425,12 +458,11 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
                 </div>
               ) : (
                 <ul className={`${card} list-none overflow-hidden p-0`}>
-                  {(artifacts ?? []).map((artifact) => (
+                  {artifacts.map((artifact) => (
                     <UpdateRow key={artifact.id} ws={ws} artifact={artifact} />
                   ))}
                 </ul>
               )}
-              {!artifacts ? <p className="py-16 text-center text-sm text-muted">Loading…</p> : null}
             </section>
           </div>
         </main>

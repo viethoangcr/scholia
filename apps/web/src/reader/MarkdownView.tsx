@@ -287,7 +287,7 @@ function SortableTable({ node, children, ...props }: WithNode<"table">) {
               const next = event.target.value;
               setSort(next === "" ? null : { col: Number(next), dir: 1 });
             }}
-            className="min-h-7 rounded-md border border-field bg-surface py-0 pl-1.5 text-xs text-ink"
+            className="h-7 rounded-md border border-field bg-surface pl-2 pr-7 text-xs leading-none text-ink"
           >
             <option value="">None</option>
             {headers.map((header, index) => (

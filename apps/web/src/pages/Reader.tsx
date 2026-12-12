@@ -5,6 +5,7 @@ import {
   ChevronUp,
   History as HistoryIcon,
   Link2,
+  List,
   MessageSquare,
   Pencil,
   Pin,
@@ -78,6 +79,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [tocOpen, setTocOpen] = useState(false);
   const [pinned, setPinned] = useState(() => (localStorage.getItem(TOC_KEY) ?? "1") === "1");
   const [currentHeading, setCurrentHeading] = useState(0);
   const [bubbles, setBubbles] = useState<{ threadId: string; count: number; top: number }[]>([]);
@@ -354,8 +356,9 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (event.key === "Escape" && sheetOpen) {
+      if (event.key === "Escape" && (sheetOpen || tocOpen)) {
         setSheetOpen(false);
+        setTocOpen(false);
         return;
       }
       if (event.key.toLowerCase() !== "c" || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -369,7 +372,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selection, canComment, sheetOpen]);
+  }, [selection, canComment, sheetOpen, tocOpen]);
 
   if (error)
     return <div className="grid min-h-[60vh] place-items-center p-6 text-red">Could not open document: {error}</div>;
@@ -574,10 +577,27 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                   </Suspense>
                 ) : null}
               </span>
+              {headings.length ? (
+                <button
+                  type="button"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-[9px] border border-field-strong bg-surface text-ink hover:bg-paper lg:hidden"
+                  onClick={() => {
+                    setSheetOpen(false);
+                    setTocOpen((open) => !open);
+                  }}
+                  aria-expanded={tocOpen}
+                  aria-label="On this page"
+                >
+                  <List size={17} />
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="inline-flex h-10 items-center gap-[7px] rounded-[9px] border border-field-strong bg-surface px-3.5 text-[13.5px] font-semibold text-ink hover:bg-paper lg:hidden"
-                onClick={openSheet}
+                onClick={() => {
+                  setTocOpen(false);
+                  openSheet();
+                }}
                 aria-label={`${openThreads.length} open comments`}
               >
                 <MessageSquare size={16} /> {openThreads.length}
@@ -708,7 +728,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                       </strong>
                     </span>
                     <span>Updated {timeAgo(artifact.updatedAt)}</span>
-                    <span className="ml-auto flex gap-1.5">
+                    <span className="ml-auto flex gap-1.5 max-sm:ml-0 max-sm:w-full">
                       <span className="inline-flex whitespace-nowrap rounded-full bg-orange-soft px-[9px] py-[3px] text-[12.5px] font-bold text-orange-ink">
                         {openThreads.length} open
                       </span>
@@ -753,20 +773,62 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
               </div>
             </div>
 
-            <button
-              type="button"
-              className={`hidden fixed inset-0 bottom-[60px] z-[44] border-0 bg-[#16181D]/30 ${sheetOpen ? "max-lg:block" : ""}`}
-              aria-label="Close comments"
-              onClick={() => setSheetOpen(false)}
-            />
+            {tocOpen && headings.length ? (
+              <>
+                <button
+                  type="button"
+                  className="fixed inset-0 bottom-[60px] z-[44] border-0 bg-[#16181D]/35 lg:hidden"
+                  aria-label="Close outline"
+                  onClick={() => setTocOpen(false)}
+                />
+                <nav
+                  className="fixed inset-x-0 bottom-[60px] z-[45] flex max-h-[65vh] animate-sheet flex-col overflow-y-auto rounded-t-[18px] border-t border-line bg-surface px-4 pb-5 pt-2 shadow-[0_-8px_28px_rgba(22,24,29,0.18)] lg:hidden"
+                  aria-label="On this page"
+                >
+                  <span className="mx-auto mb-2 h-1 w-10 rounded-full bg-field-strong" aria-hidden="true" />
+                  <div className="mb-2 flex items-center justify-between border-b border-line-soft pb-2">
+                    <span className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-muted">
+                      On this page
+                    </span>
+                    <button
+                      type="button"
+                      className={iconButton}
+                      aria-label="Close outline"
+                      onClick={() => setTocOpen(false)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {headings.map((heading, i) => (
+                      <TocLink
+                        key={heading.offset}
+                        heading={heading}
+                        current={currentHeading === i}
+                        count={countIn(heading.offset, headings[i + 1]?.offset, rangeThreads)}
+                        docRef={docRef}
+                        onSelect={() => setTocOpen(false)}
+                      />
+                    ))}
+                  </div>
+                </nav>
+              </>
+            ) : null}
+
+            {sheetOpen ? (
+              <button
+                type="button"
+                className="fixed inset-0 bottom-[60px] z-[44] border-0 bg-[#16181D]/35 lg:hidden"
+                aria-label="Close comments"
+                onClick={() => setSheetOpen(false)}
+              />
+            ) : null}
 
             <aside
               ref={sheetRef}
               tabIndex={-1}
               {...(mobileSheet ? { role: "dialog" as const, "aria-modal": true as const } : {})}
-              className={`hidden h-full min-h-0 min-w-[320px] max-w-[420px] flex-[1_1_360px] flex-col border-l border-line bg-pane outline-none lg:flex max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[60px] max-lg:z-[45] max-lg:h-auto max-lg:max-h-[70vh] max-lg:min-w-0 max-lg:max-w-none max-lg:animate-sheet max-lg:rounded-t-[18px] max-lg:border-l-0 max-lg:border-t max-lg:shadow-[0_-8px_28px_rgba(22,24,29,0.18)] ${
-                sheetOpen ? "max-lg:flex" : ""
-              }`}
+              className={`${sheetOpen ? "flex" : "hidden"} h-full min-h-0 min-w-[320px] max-w-[420px] flex-[1_1_360px] flex-col border-l border-line bg-pane outline-none lg:flex max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[60px] max-lg:z-[45] max-lg:h-auto max-lg:max-h-[72vh] max-lg:min-w-0 max-lg:max-w-none max-lg:animate-sheet max-lg:rounded-t-[18px] max-lg:border-l-0 max-lg:border-t max-lg:bg-surface max-lg:shadow-[0_-8px_28px_rgba(22,24,29,0.18)]`}
               aria-label="Conversation"
             >
               <span className="mx-auto mt-2 h-1 w-10 rounded-full bg-field-strong lg:hidden" aria-hidden="true" />
@@ -1015,17 +1077,20 @@ function TocLink({
   current,
   count,
   docRef,
+  onSelect,
 }: {
   heading: { text: string; offset: number };
   current: boolean;
   count: number;
   docRef: React.RefObject<HTMLElement | null>;
+  onSelect?: () => void;
 }) {
   return (
     <a
       href={`#h-${heading.offset}`}
       className={`flex min-h-[34px] items-center justify-between gap-2 rounded-lg px-2.5 text-[13px] no-underline hover:bg-paper hover:text-ink hover:no-underline ${current ? "bg-paper-2 font-semibold text-ink" : "text-muted"}`}
       onClick={(event) => {
+        onSelect?.();
         event.preventDefault();
         docRef.current
           ?.querySelector(`[data-utf16-start="${heading.offset}"]`)
