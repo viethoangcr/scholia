@@ -11,18 +11,24 @@ export class HttpError extends Error {
   }
 }
 
-export async function parseJson<T extends z.ZodType>(c: AppContext, schema: T): Promise<z.infer<T>> {
-  let body: unknown;
+export async function readJson(c: AppContext): Promise<unknown> {
   try {
-    body = await c.req.json();
+    return await c.req.json();
   } catch {
     throw new HttpError(400, "invalid_json");
   }
-  const result = schema.safeParse(body);
+}
+
+export function parseJsonValue<T extends z.ZodType>(value: unknown, schema: T): z.infer<T> {
+  const result = schema.safeParse(value);
   if (!result.success) {
     throw new HttpError(422, "validation_failed", {
       issues: result.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
     });
   }
   return result.data;
+}
+
+export async function parseJson<T extends z.ZodType>(c: AppContext, schema: T): Promise<z.infer<T>> {
+  return parseJsonValue(await readJson(c), schema);
 }

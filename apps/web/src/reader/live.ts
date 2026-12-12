@@ -3,12 +3,14 @@ import { wsUrl } from "../api";
 
 export interface LiveEvent {
   type:
-    | "artifact_patched"
+    | "artifact_updated"
     | "comment_created"
     | "comment_replied"
     | "comment_resolved"
     | "comment_reopened"
-    | "agent_status"
+    | "session_joined"
+    | "session_left"
+    | "session_agent_merged"
     | "presence"
     | "edit_mode_changed";
   payload: Record<string, unknown>;

@@ -1,0 +1,149 @@
+/*
+ * CodeMirror 6 Live Preview over y-codemirror.next (lazy bundle, Board 04).
+ * Unlayered on purpose: CodeMirror injects its base theme as unlayered CSS,
+ * so these rules must sit outside Tailwind's layers to win.
+ */
+.cm-host {
+  position: relative;
+  min-height: 420px;
+}
+
+.cm-host .cm-editor {
+  outline: none;
+  background: transparent;
+  color: var(--color-ink-3);
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  line-height: 1.75;
+}
+
+.cm-host .cm-editor.cm-focused {
+  outline: none;
+}
+
+.cm-host .cm-scroller {
+  overflow: visible;
+  font-family: inherit;
+  line-height: inherit;
+}
+
+.cm-host .cm-content {
+  padding: 0;
+  caret-color: var(--color-orange);
+}
+
+.cm-host .cm-line {
+  position: relative;
+  padding: 0;
+}
+
+.cm-host .cm-selectionBackground,
+.cm-host .cm-content ::selection {
+  background: var(--color-selection);
+}
+
+.cm-host .cm-comment-anchor {
+  background: #fff6e8;
+  box-shadow: inset 0 -2px 0 var(--color-orange-line);
+}
+
+.cm-host .cm-ySelectionInfo {
+  border-radius: 5px 5px 5px 0;
+  padding: 2px 6px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cm-host .cm-tooltip {
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.cm-host .cm-tooltip-autocomplete > ul > li {
+  padding: 6px 10px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.cm-host .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--color-indigo-tint);
+  color: var(--color-indigo-ink);
+}
+
+/* Obsidian-style Live Preview: syntax markers stay quiet on inactive lines. */
+.cm-host .cm-line .cm-formatting {
+  color: var(--color-faint);
+}
+
+.cm-host .cm-line.cm-activeLine .cm-formatting {
+  color: var(--color-muted);
+}
+
+.cm-host .cm-activeLine {
+  background: transparent;
+}
+
+.cm-host .cm-mention {
+  border-radius: 6px;
+  background: var(--color-indigo-tint);
+  color: var(--color-indigo-ink);
+  padding: 1px 4px;
+  font-weight: 500;
+}
+
+.cm-host .cm-table-line {
+  background: #faf9f7;
+}
+
+.cm-host .cm-table-pipe {
+  color: var(--color-indigo);
+  font-weight: 600;
+}
+
+.cm-host .cm-callout-token {
+  border-radius: 4px;
+  background: var(--color-indigo-tint);
+  color: var(--color-indigo-ink);
+  font-weight: 600;
+}
+
+.cm-host .cm-comment-bubble {
+  position: absolute;
+  right: -56px;
+  top: 4px;
+  display: inline-flex;
+  min-width: 44px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--color-orange-line);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-orange-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cm-host .cm-comment-bubble svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* The margin bubble needs room outside the text column; phones and narrow tablets do not have it. */
+@media (max-width: 1023px) {
+  .cm-host .cm-comment-bubble {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .cm-host .cm-comment-bubble {
+    right: -30px;
+  }
+}

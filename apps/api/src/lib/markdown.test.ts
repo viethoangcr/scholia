@@ -95,4 +95,39 @@ describe("annotateMarkdown", () => {
     expect(out.indexOf('id="a" author')).toBeLessThan(out.indexOf('id="b" author'));
     expect(out.indexOf('@comment_end[id="b"]')).toBeLessThan(out.indexOf('@comment_end[id="a"]'));
   });
+
+  it("puts whole-document threads in one header block with choices and answers", () => {
+    const md = "# Spec\n\nBody.";
+    const out = annotateMarkdown(md, [
+      {
+        id: "thr_doc",
+        anchorKind: "document",
+        start: null,
+        end: null,
+        authorName: "Hoang",
+        createdAt: Date.UTC(2026, 11, 2, 9, 14),
+        messages: [
+          {
+            authorName: "Hoang",
+            bodyMarkdown: "Message everyone.",
+            choices: ["Footnote", "Inline"],
+            answeredChoice: "Footnote",
+          },
+        ],
+      },
+      {
+        id: "thr_range",
+        start: 0,
+        end: 6,
+        authorName: "Linh",
+        createdAt: 0,
+        messages: [{ authorName: "Linh", bodyMarkdown: "Title?" }],
+      },
+    ]);
+    expect(out.startsWith("<!-- @document_comments\n")).toBe(true);
+    expect(out).toContain('[thr_doc] Hoang · 2026-12-02T09:14:00Z: "Message everyone."');
+    expect(out).toContain("choices: Footnote | Inline");
+    expect(out).toContain("answered: Footnote");
+    expect(out).toContain('<!-- @comment_start[id="thr_range"');
+  });
 });

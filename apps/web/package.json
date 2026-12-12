@@ -18,6 +18,8 @@
     "@codemirror/language-data": "^6.5.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
     "@lezer/highlight": "^1.2.5",
     "codemirror": "^6.0.2",
     "katex": "^0.19.1",
@@ -39,12 +41,14 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/hast": "^3.0.5",
     "@types/katex": "^0.16.8",
     "@types/mdast": "^4.0.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",

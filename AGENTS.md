@@ -31,9 +31,9 @@ pnpm cf:config           # generate deploy config (needs CLOUDFLARE_D1_DATABASE_
 1. **Reads and comments stay stateless.** `GET` artifacts, public views, and comment CRUD go through D1/Edge Cache. Never route these through the Durable Object.
 2. **The DO is for writes only.** Agent `PATCH`es and opt-in Yjs edit sessions go through `ArtifactCoordinator` (`applyAgentPatch`, `enter/flushInteractiveEditMode`). Keep its SQLite cursors synchronous (`.toArray()` / `.one()` before any `await`).
 3. **D1 is canonical.** `artifacts.content_markdown` + monotonic `head_seq` are the source of truth; revisions live in DO `revision_blobs`. Anything over 1 MB overflows to R2 and sets `content_storage = 'r2_overflow'`.
-4. **Comment anchors are UTF-16 offsets** (`start_offset_utf16`, `end_offset_utf16`) plus a W3C `quote_exact`/`quote_prefix`/`quote_suffix`. Every content change must shift remaining anchors deterministically.
+4. **Comment anchors are UTF-16 offsets** (`start_offset_utf16`, `end_offset_utf16`) plus a W3C `quote_exact`/`quote_prefix`/`quote_suffix`. Every content change must shift remaining anchors deterministically. `anchor_kind = 'document'` is the one exception: whole-document messages ("Message everyone on this doc…") carry null offsets and a null `quote_exact` and never shift.
 5. **Agent patches are atomic**: text `operations[]` and `commentActions[]` (reply/resolve/reopen) apply in one transaction and bump `head_seq` once.
-6. **Heavy client code is lazy.** The default bundle is the Remark/Rehype reader + selection commenter; CodeMirror 6 + Yjs must only load when a human clicks "Edit Manually".
+6. **Heavy client code is lazy.** The default bundle is the Remark/Rehype reader + selection commenter; CodeMirror 6 + Yjs must only load when a human clicks "Edit".
 7. **No secrets or personal IDs in git.** `wrangler.jsonc` keeps the placeholder D1 id and no routes; real values come from `.env` (gitignored) or the `production` GitHub Environment via `scripts/cf-deploy-config.mjs`.
 8. **Hibernation over polling.** WebSocket handlers use `setWebSocketAutoResponse("ping" → "pong")` and tags (`access:public`, `access:member`) so idle viewers cost ~0.
 

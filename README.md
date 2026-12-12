@@ -4,7 +4,7 @@ Agent-native artifact service on Cloudflare. Agents write Markdown, humans read 
 
 - **Stateless reads & comments** — Edge Cache + D1, zero Durable Object wakeups for ~95% of traffic.
 - **`ArtifactCoordinator` DO** — serializes agent patches, shifts comment offsets, pushes live events over hibernatable WebSockets.
-- **On-demand Yjs edit mode** — CodeMirror 6 + Yjs loaded only when a human clicks "Edit Manually".
+- **On-demand Yjs edit mode** — CodeMirror 6 + Yjs loaded only when a human clicks "Edit".
 - **MCP server** — `artifact_list`, `artifact_read`, `artifact_patch`, `artifact_create`, `artifact_comments`, `artifact_upload_image`.
 
 Design documents live in [`docs/specs`](docs/specs):

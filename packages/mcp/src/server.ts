@@ -7,17 +7,46 @@ import { ScholiaApiError, type ScholiaClient, text } from "./api.js";
 interface Thread {
   id: string;
   status: string;
+  anchorKind: "range" | "document";
   sectionHeading: string | null;
-  quoteExact: string;
-  messages: { authorType: string; authorName: string; bodyMarkdown: string }[];
+  quoteExact: string | null;
+  messages: {
+    authorType: string;
+    authorName: string;
+    bodyMarkdown: string;
+    choices: string[] | null;
+    answeredChoice: string | null;
+  }[];
 }
 
 interface ArtifactResponse {
-  artifact: { id: string; title: string; headSeq: number; openCommentCount: number; editMode: string };
+  artifact: {
+    id: string;
+    title: string;
+    headSeq: number;
+    openCommentCount: number;
+    editMode: string;
+    folder: { id: string; name: string } | null;
+    isFavorite: boolean;
+    unread: boolean;
+  };
   urls: { workspace: string; public: string | null };
   contentMarkdown: string;
   annotatedMarkdown?: string;
   comments: Thread[];
+}
+
+interface ListItem {
+  id: string;
+  title: string;
+  slug: string;
+  headSeq: number;
+  openCommentCount: number;
+  editMode: string;
+  folder: { id: string; name: string } | null;
+  isFavorite: boolean;
+  unread: boolean;
+  updatedByName: string | null;
 }
 
 const workspace = z.string().optional().describe("Workspace slug or id (defaults to the server's --workspace)");
@@ -47,9 +76,25 @@ function describeError(err: unknown) {
   return text(err instanceof Error ? err.message : String(err), true);
 }
 
+function describeThread(thread: Thread) {
+  return {
+    id: thread.id,
+    status: thread.status,
+    anchorKind: thread.anchorKind,
+    sectionHeading: thread.sectionHeading,
+    quoteExact: thread.quoteExact,
+    messages: thread.messages.map((message) => ({
+      author: `${message.authorName} (${message.authorType})`,
+      body: message.bodyMarkdown,
+      ...(message.choices ? { choices: message.choices } : {}),
+      ...(message.answeredChoice ? { answeredChoice: message.answeredChoice } : {}),
+    })),
+  };
+}
+
 /** Registers the six agent-loop tools from spec §7.2 against a Scholia API client. */
 export function createScholiaServer(client: ScholiaClient): McpServer {
-  const server = new McpServer({ name: "scholia", version: "0.2.0" });
+  const server = new McpServer({ name: "scholia", version: "0.3.0" });
   const safe =
     <A>(handler: (args: A) => Promise<ReturnType<typeof text>>) =>
     async (args: A) => {
@@ -66,23 +111,39 @@ export function createScholiaServer(client: ScholiaClient): McpServer {
     "artifact_list",
     {
       title: "List artifacts",
-      description: "Lists artifacts in a workspace. Set onlyWithOpenComments to find human comments awaiting action.",
-      inputSchema: { workspace, onlyWithOpenComments: z.boolean().optional() },
+      description:
+        "Lists artifacts in a workspace, newest activity first. Filter by folder, unreadOnly, needsAgent (an agent is " +
+        "waiting on a human answer) or onlyWithOpenComments to find documents awaiting action.",
+      inputSchema: {
+        workspace,
+        onlyWithOpenComments: z.boolean().optional(),
+        folder: z.string().optional().describe("Folder id or name"),
+        unreadOnly: z.boolean().optional(),
+        needsAgent: z.boolean().optional(),
+      },
     },
-    safe(async ({ workspace: ws, onlyWithOpenComments }) => {
-      const res = await client.request<{ artifacts: Record<string, unknown>[] }>(
-        `${base(ws)}${onlyWithOpenComments ? "?onlyWithOpenComments=true" : ""}`,
-      );
+    safe(async ({ workspace: ws, onlyWithOpenComments, folder, unreadOnly, needsAgent }) => {
+      const params = new URLSearchParams();
+      if (onlyWithOpenComments) params.set("onlyWithOpenComments", "true");
+      if (folder) params.set("folder", folder);
+      if (unreadOnly) params.set("unreadOnly", "true");
+      if (needsAgent) params.set("needsAgent", "true");
+      const query = params.size > 0 ? `?${params.toString()}` : "";
+      const res = await client.request<{ artifacts: ListItem[] }>(`${base(ws)}${query}`);
       return text(
-        res.artifacts.map(({ id, title, slug, headSeq, openCommentCount, editMode, updatedByName }) => ({
-          id,
-          title,
-          slug,
-          headSeq,
-          openCommentCount,
-          editMode,
-          updatedByName,
-        })),
+        res.artifacts.map(
+          ({ id, title, slug, headSeq, openCommentCount, editMode, folder: f, isFavorite, unread }) => ({
+            id,
+            title,
+            slug,
+            headSeq,
+            openCommentCount,
+            editMode,
+            folder: f?.name ?? null,
+            isFavorite,
+            unread,
+          }),
+        ),
       );
     }),
   );
@@ -93,18 +154,22 @@ export function createScholiaServer(client: ScholiaClient): McpServer {
       title: "Read artifact",
       description:
         "Reads artifact Markdown plus headSeq (use it as baseSeq for artifact_patch). By default every passage with an " +
-        'open human comment is wrapped in <!-- @comment_start[id="thr_…"] --> … <!-- @comment_end[id="thr_…"] --> markers.',
+        'open human comment is wrapped in <!-- @comment_start[id="thr_…"] --> … markers, and whole-document comments ' +
+        "appear in one <!-- @document_comments --> header block, including any choice chips and the answer picked.",
       inputSchema: { workspace, artifactId: z.string(), includeOpenComments: z.boolean().optional().default(true) },
     },
     safe(async ({ workspace: ws, artifactId, includeOpenComments }) => {
       const res = await client.request<ArtifactResponse>(
         `${base(ws, artifactId)}${includeOpenComments ? "?include_inline_comments=true&comments=open" : ""}`,
       );
+      const documentThreads = res.comments.filter((thread) => thread.anchorKind === "document");
       const header = [
         `artifactId: ${res.artifact.id}`,
         `title: ${res.artifact.title}`,
         `headSeq: ${res.artifact.headSeq}`,
         `openComments: ${res.artifact.openCommentCount}`,
+        `documentComments: ${documentThreads.length}`,
+        `folder: ${res.artifact.folder?.name ?? "none"}`,
         `editMode: ${res.artifact.editMode}`,
         `url: ${res.urls.workspace}`,
       ].join("\n");
@@ -118,7 +183,8 @@ export function createScholiaServer(client: ScholiaClient): McpServer {
       title: "Patch artifact",
       description:
         "Atomically applies text operations and comment actions (reply/resolve) in one revision: shifts remaining " +
-        "comment anchors and bumps headSeq once. Prefer targetCommentId to rewrite commented text.",
+        "comment anchors and bumps headSeq once. Prefer targetCommentId to rewrite commented text. Whole-document " +
+        "threads have no anchor: reply to or resolve them by threadId only.",
       inputSchema: {
         workspace,
         artifactId: z.string(),
@@ -137,8 +203,15 @@ export function createScholiaServer(client: ScholiaClient): McpServer {
     "artifact_create",
     {
       title: "Create artifact",
-      description: "Publishes a new Markdown artifact and returns its workspace and public URLs.",
-      inputSchema: { workspace, title: z.string(), contentMarkdown: z.string(), isPublic: z.boolean().optional() },
+      description:
+        "Publishes a new Markdown artifact, optionally into a folder, and returns its workspace and public URLs.",
+      inputSchema: {
+        workspace,
+        title: z.string(),
+        contentMarkdown: z.string(),
+        isPublic: z.boolean().optional(),
+        folder: z.string().optional().describe("Folder id or name"),
+      },
     },
     safe(async ({ workspace: ws, ...payload }) => {
       const res = await client.request<{ artifact: { id: string; headSeq: number }; urls: unknown }>(base(ws), {
@@ -154,44 +227,55 @@ export function createScholiaServer(client: ScholiaClient): McpServer {
     {
       title: "Manage comments",
       description:
-        "Lists, creates (anchored by quoteExact), replies to, or resolves comment threads without editing the body — " +
-        "e.g. to ask the human a clarifying question.",
+        "Lists, creates, replies to, resolves or asks in comment threads without editing the body. Set " +
+        'anchor: "document" to message everyone on the document (no quote). "ask" posts a question with choice ' +
+        "chips the human can pick, which then shows as answered on your next artifact_read.",
       inputSchema: {
         workspace,
         artifactId: z.string(),
-        action: z.enum(["list", "reply", "resolve", "create"]),
+        action: z.enum(["list", "reply", "resolve", "create", "ask"]),
         threadId: z.string().optional(),
         bodyMarkdown: z.string().optional(),
         quoteExact: z.string().optional(),
+        anchor: z.enum(["range", "document"]).optional(),
+        choices: z.array(z.string()).optional().describe("Two to six options for the human (action: ask)"),
+        mentions: z.array(z.string()).optional().describe("Agent or person names to notify"),
       },
     },
-    safe(async ({ workspace: ws, artifactId, action, threadId, bodyMarkdown, quoteExact }) => {
-      const path = `${base(ws, artifactId)}/comments`;
-      if (action === "list") {
-        const res = await client.request<{ headSeq: number; comments: Thread[] }>(path);
-        return text({
-          headSeq: res.headSeq,
-          threads: res.comments.map((t) => ({
-            id: t.id,
-            status: t.status,
-            sectionHeading: t.sectionHeading,
-            quoteExact: t.quoteExact,
-            messages: t.messages.map((m) => `${m.authorName} (${m.authorType}): ${m.bodyMarkdown}`),
-          })),
-        });
-      }
-      if (action === "create") {
-        if (!quoteExact || !bodyMarkdown) throw new Error("create needs quoteExact and bodyMarkdown");
-        return text(await client.request(path, { method: "POST", body: JSON.stringify({ quoteExact, bodyMarkdown }) }));
-      }
-      if (!threadId) throw new Error(`${action} needs threadId`);
-      return text(
-        await client.request(`${path}/${encodeURIComponent(threadId)}`, {
-          method: "PATCH",
-          body: JSON.stringify({ action, bodyMarkdown }),
-        }),
-      );
-    }),
+    safe(
+      async ({ workspace: ws, artifactId, action, threadId, bodyMarkdown, quoteExact, anchor, choices, mentions }) => {
+        const path = `${base(ws, artifactId)}/comments`;
+        if (action === "list") {
+          const res = await client.request<{ headSeq: number; comments: Thread[] }>(path);
+          return text({ headSeq: res.headSeq, threads: res.comments.map(describeThread) });
+        }
+        if (action === "create" || action === "ask") {
+          if (!bodyMarkdown) throw new Error(`${action} needs bodyMarkdown`);
+          if (action === "ask" && (!choices || choices.length < 2)) {
+            throw new Error("ask needs at least two choices");
+          }
+          const payload: Record<string, unknown> = { bodyMarkdown };
+          if (anchor === "document" || (!quoteExact && action === "ask")) {
+            payload.anchorKind = "document";
+          } else if (quoteExact) {
+            payload.anchorKind = "range";
+            payload.quoteExact = quoteExact;
+          } else {
+            throw new Error('create needs quoteExact, or anchor: "document"');
+          }
+          if (choices?.length) payload.choices = choices;
+          if (mentions?.length) payload.mentions = mentions;
+          return text(await client.request(path, { method: "POST", body: JSON.stringify(payload) }));
+        }
+        if (!threadId) throw new Error(`${action} needs threadId`);
+        return text(
+          await client.request(`${path}/${encodeURIComponent(threadId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ action, bodyMarkdown }),
+          }),
+        );
+      },
+    ),
   );
 
   server.registerTool(

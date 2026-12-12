@@ -76,7 +76,9 @@ describe("agent PATCH via ArtifactCoordinator", () => {
     const later = after.comments.find((c) => c.id === laterThread);
     const delta = "stored in R2 (blobs/{ws}/{artifact}/…)".length - "stored in object storage".length;
     expect(later).toMatchObject({ anchorSeq: 2, startOffsetUtf16: (laterBefore?.startOffsetUtf16 ?? 0) + delta });
-    expect(after.contentMarkdown.slice(later?.startOffsetUtf16, later?.endOffsetUtf16)).toBe("UTF-16 offsets");
+    expect(after.contentMarkdown.slice(later?.startOffsetUtf16 ?? -1, later?.endOffsetUtf16 ?? -1)).toBe(
+      "UTF-16 offsets",
+    );
 
     const revisions = await json<{ revisions: { seq: number; authorType: string; resolvedThreadIds: string[] }[] }>(
       await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/revisions`, { auth: owner.cookie }),
@@ -150,7 +152,7 @@ describe("agent PATCH via ArtifactCoordinator", () => {
 });
 
 describe("hibernatable live push", () => {
-  it("pushes presence, comment_created and artifact_patched to connected viewers", async () => {
+  it("pushes presence, comment_created and artifact_updated to connected viewers", async () => {
     const { owner, ws, artifact, thread, patch } = await setup();
     const res = await exports.default.fetch(`${BASE}/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/ws`, {
       headers: { Upgrade: "websocket", cookie: owner.cookie },
@@ -176,11 +178,11 @@ describe("hibernatable live push", () => {
       summaryLabel: "Tighten routing",
       operations: [{ op: "append", content: "## 9. Roadmap" }],
     });
-    await waitFor("artifact_patched");
+    await waitFor("artifact_updated");
     expect(events.find((e) => e.type === "comment_created")?.payload).toMatchObject({ id: threadId });
-    expect(events.find((e) => e.type === "agent_status")?.payload).toMatchObject({ state: "patching" });
-    expect(events.find((e) => e.type === "artifact_patched")?.payload).toMatchObject({
+    expect(events.find((e) => e.type === "artifact_updated")?.payload).toMatchObject({
       headSeq: 2,
+      fromSeq: 1,
       summaryLabel: "Tighten routing",
       actorName: "Claude Architect Agent",
     });
@@ -214,10 +216,10 @@ describe("hibernatable live push", () => {
       auth: (await createToken(owner, ws.slug)).secret,
       body: JSON.stringify({ baseSeq: 1, operations: [{ op: "append", content: "x" }] }),
     });
-    for (let i = 0; i < 100 && !events.some((e) => e.type === "artifact_patched"); i++) {
+    for (let i = 0; i < 100 && !events.some((e) => e.type === "artifact_updated"); i++) {
       await new Promise((r) => setTimeout(r, 10));
     }
-    expect(events.some((e) => e.type === "artifact_patched")).toBe(true);
+    expect(events.some((e) => e.type === "artifact_updated")).toBe(true);
     expect(events.some((e) => e.type.startsWith("comment_"))).toBe(false);
     expect(events.find((e) => e.type === "presence")?.payload.people).toBeUndefined();
     socket.close();
