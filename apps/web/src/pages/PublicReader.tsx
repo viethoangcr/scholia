@@ -17,16 +17,26 @@ export function PublicReader({ slug }: { slug: string }) {
       .then(setData)
       .catch(() => setMissing(true));
   }, [slug]);
-  if (missing) return <div className="center muted">This link is no longer public.</div>;
-  if (!data) return <div className="center muted">Loading…</div>;
+  if (missing)
+    return (
+      <div className="grid min-h-screen place-items-center bg-surface p-6 text-sm text-muted">
+        This link is no longer public.
+      </div>
+    );
+  if (!data)
+    return <div className="grid min-h-screen place-items-center bg-surface p-6 text-sm text-muted">Loading…</div>;
   return (
-    <div className="public-reader">
-      <header className="topbar">
-        <h1 className="topbar-title">{data.artifact.title}</h1>
-        <span className="seq-badge mono">seq {data.artifact.headSeq}</span>
-        <span className="muted small">Public read-only</span>
+    <div className="min-h-screen bg-surface">
+      <header className="mx-auto flex w-full max-w-[860px] flex-col gap-2 px-6 pb-8 pt-16 text-ink">
+        <h1 className="text-[clamp(30px,4.2vw,40px)] font-extrabold leading-[1.1] tracking-[-0.03em] [text-wrap:balance]">
+          {data.artifact.title}
+        </h1>
+        <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-muted">
+          <span>Public · read-only</span>
+          <span className="font-mono text-xs">seq {data.artifact.headSeq}</span>
+        </div>
       </header>
-      <article className="document card public">
+      <article className="mx-auto w-full max-w-[860px] px-6 pb-24 text-[17px] leading-[1.72] text-ink-3">
         <MarkdownView source={data.contentMarkdown} highlights={[]} />
       </article>
     </div>

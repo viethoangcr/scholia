@@ -99,7 +99,9 @@ describe("restore as seq N", () => {
     expect(after.contentMarkdown).toBe(DOC);
     const anchor = after.comments.find((c) => c.id === thread.id);
     expect(anchor).toMatchObject({ status: "open", anchorSeq: 3 });
-    expect(after.contentMarkdown.slice(anchor?.startOffsetUtf16, anchor?.endOffsetUtf16)).toBe("Images live");
+    expect(after.contentMarkdown.slice(anchor?.startOffsetUtf16 ?? -1, anchor?.endOffsetUtf16 ?? -1)).toBe(
+      "Images live",
+    );
     const revisions = await json<{ revisions: { seq: number; label: string }[] }>(
       await call(`/v1/workspaces/${ws.slug}/artifacts/${artifact.id}/revisions`, { auth: owner.cookie }),
     );

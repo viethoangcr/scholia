@@ -30,6 +30,8 @@ export interface AgentCommentAction {
 export interface EngineThread {
   id: string;
   status: "open" | "resolved" | "orphaned";
+  /** Whole-document threads carry no offsets and never shift with the text. */
+  document?: boolean;
   start: number;
   end: number;
   quoteExact: string;
@@ -83,6 +85,7 @@ export function resolveOperation(markdown: string, op: AgentPatchOperation, thre
   if (op.targetCommentId) {
     const thread = threads.find((t) => t.id === op.targetCommentId);
     if (thread?.status !== "open") throw new PatchError("target_comment_not_open", { threadId: op.targetCommentId });
+    if (thread.document) throw new PatchError("target_comment_not_anchored", { threadId: op.targetCommentId });
     scope = { start: thread.start, end: thread.end };
   }
 
@@ -216,7 +219,7 @@ function runSplices(
     });
 
     current = current.map((thread) => {
-      if (thread.status !== "open") return thread;
+      if (thread.status !== "open" || thread.document) return thread;
       const shifted = shiftRange(thread, splice);
       if (shifted.kind === "kept") return { ...thread, ...shifted.range };
       if (options.resolvingIds?.has(thread.id)) {
@@ -237,7 +240,7 @@ function runSplices(
 
   // Refresh the TextQuoteSelector of every surviving anchor against the final text.
   current = current.map((thread) => {
-    if (thread.status !== "open" || options.resolvingIds?.has(thread.id)) return thread;
+    if (thread.status !== "open" || thread.document || options.resolvingIds?.has(thread.id)) return thread;
     const { prefix, suffix } = quoteContext(markdown, thread.start, thread.end);
     return {
       ...thread,

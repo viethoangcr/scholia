@@ -3,6 +3,7 @@ import { createTwoFilesPatch } from "diff";
 import * as Y from "yjs";
 import { readContent, storeContent } from "./content";
 import type { ArtifactRow, AuthorType, CommentThreadRow, Env } from "./env";
+import { activityStatement } from "./lib/activity";
 import { uuidv7 } from "./lib/ids";
 import { findQuote, quoteContext, type Range, type Splice, sectionHeadingAt } from "./lib/markdown";
 import {
@@ -15,6 +16,7 @@ import {
   mapRangeThroughSplices,
   PatchError,
 } from "./lib/patch";
+import { lineDiffStats } from "./lib/stats";
 import {
   absoluteAnchor,
   handleMessage,
@@ -77,17 +79,20 @@ export interface CreateArtifactInput {
   contentMarkdown: string;
   isPublic: boolean;
   publicSlug: string | null;
+  folderId?: string | null;
   actor: ActorRef;
 }
 
 export interface LiveEvent {
   type:
-    | "artifact_patched"
+    | "artifact_updated"
     | "comment_created"
     | "comment_replied"
     | "comment_resolved"
     | "comment_reopened"
-    | "agent_status"
+    | "session_joined"
+    | "session_left"
+    | "session_agent_merged"
     | "presence"
     | "edit_mode_changed";
   payload: unknown;
@@ -181,12 +186,14 @@ async function gunzip(body: ReadableStream): Promise<string> {
 }
 
 function toEngineThread(row: CommentThreadRow): EngineThread {
+  const document = row.anchor_kind === "document" || row.start_offset_utf16 === null || row.end_offset_utf16 === null;
   return {
     id: row.id,
     status: row.status,
-    start: row.start_offset_utf16,
-    end: row.end_offset_utf16,
-    quoteExact: row.quote_exact,
+    document,
+    start: row.start_offset_utf16 ?? 0,
+    end: row.end_offset_utf16 ?? 0,
+    quoteExact: row.quote_exact ?? "",
     quotePrefix: row.quote_prefix,
     quoteSuffix: row.quote_suffix,
     sectionHeading: row.section_heading,
@@ -253,15 +260,6 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         foreignChanges = base ? changedRanges(base.markdownSnapshot, before) : [{ start: 0, end: before.length }];
       }
 
-      await this.broadcastEvent({
-        type: "agent_status",
-        payload: {
-          state: "patching",
-          actorName: payload.actorName,
-          headingPaths: payload.operations.map((op) => op.headingPath ?? null),
-        },
-      });
-
       const resolvingIds = new Set(actions.filter((a) => a.resolve === true).map((a) => a.threadId));
       let result: ReturnType<typeof applyOperations>;
       try {
@@ -290,6 +288,10 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       const finalThreads = result.threads.map((thread) => {
         const action = actions.find((a) => a.threadId === thread.id);
         if (action?.resolve !== false || thread.status === "open") return thread;
+        if (thread.document) {
+          reopenedIds.push(thread.id);
+          return { ...thread, status: "open" as const };
+        }
         const match = findQuote(result.markdown, thread.quoteExact, {
           prefix: thread.quotePrefix,
           suffix: thread.quoteSuffix,
@@ -309,7 +311,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       if (notReopened) return failure(artifact.head_seq, "quote_not_found", { threadId: notReopened.threadId });
 
       const resolvedIds = [...resolvingIds].filter((id) => threads.find((t) => t.id === id)?.status === "open");
-      const headSeq = await this.#commitHead({
+      const commit = await this.#commitHead({
         artifact,
         before,
         after: result.markdown,
@@ -325,10 +327,14 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       });
 
       await this.broadcastEvent({
-        type: "artifact_patched",
+        type: "artifact_updated",
         payload: {
-          headSeq,
+          headSeq: commit.seq,
+          fromSeq: commit.fromSeq,
+          added: commit.added,
+          deleted: commit.deleted,
           actorName: payload.actorName,
+          actorType: payload.actorType,
           summaryLabel: payload.summaryLabel ?? null,
           resolvedThreadIds: resolvedIds,
           orphanedThreadIds: result.orphanedThreadIds,
@@ -336,7 +342,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       });
       return {
         success: true,
-        headSeq,
+        headSeq: commit.seq,
         appliedOps: payload.operations.length,
         resolvedThreadIds: resolvedIds,
         orphanedThreadIds: result.orphanedThreadIds,
@@ -344,14 +350,15 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     });
   }
 
-  /** Persists a new head: DO revision snapshot first, then one atomic D1 batch. Returns the new seq. */
-  async #commitHead(input: CommitInput): Promise<number> {
+  /** Persists a new head: DO revision snapshot first, then one atomic D1 batch. */
+  async #commitHead(input: CommitInput): Promise<{ seq: number; fromSeq: number; added: number; deleted: number }> {
     const { artifact } = input;
     const now = Date.now();
     const prevSeq = artifact.head_seq;
     const nextSeq = prevSeq + 1;
     const revisionId = uuidv7(now);
     const stored = await storeContent(this.env, artifact.workspace_id, artifact.id, nextSeq, input.after);
+    const stats = lineDiffStats(input.before, input.after);
 
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
@@ -399,8 +406,8 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       db
         .prepare(
           `INSERT INTO artifact_revisions (id, artifact_id, workspace_id, seq, parent_seq, label, author_type, author_id,
-             author_name, resolved_thread_ids_json, byte_size, content_sha256, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             author_name, resolved_thread_ids_json, byte_size, content_sha256, lines_added, lines_deleted, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           revisionId,
@@ -415,6 +422,8 @@ export class ArtifactCoordinator extends DurableObject<Env> {
           JSON.stringify(input.resolvedIds),
           stored.byte_size,
           stored.content_sha256,
+          stats.added,
+          stats.deleted,
           now,
         ),
     ];
@@ -429,6 +438,11 @@ export class ArtifactCoordinator extends DurableObject<Env> {
             .bind(input.actor.id, nextSeq, now, now, thread.id),
         );
       } else if (thread.status === "open") {
+        if (thread.document) {
+          // Whole-document threads have no offsets to shift; only their timestamp moves.
+          statements.push(db.prepare("UPDATE comment_threads SET updated_at = ? WHERE id = ?").bind(now, thread.id));
+          continue;
+        }
         const reopened = input.reopenedIds.includes(thread.id);
         statements.push(
           db
@@ -486,6 +500,25 @@ export class ArtifactCoordinator extends DurableObject<Env> {
              (SELECT COUNT(*) FROM comment_threads WHERE artifact_id = ?1 AND status = 'open') WHERE id = ?1`,
         )
         .bind(artifact.id),
+      activityStatement(db, {
+        workspaceId: artifact.workspace_id,
+        artifactId: artifact.id,
+        seq: nextSeq,
+        actorType: input.actor.type,
+        actorId: input.actor.id,
+        actorName: input.actor.name,
+        kind: "artifact_patched",
+        summary:
+          input.label ?? `${input.actor.name} updated “${artifact.title}” (+${stats.added} −${stats.deleted} lines)`,
+        payload: {
+          fromSeq: prevSeq,
+          toSeq: nextSeq,
+          added: stats.added,
+          deleted: stats.deleted,
+          resolvedThreadIds: input.resolvedIds,
+        },
+        createdAt: now,
+      }),
     );
     const [head] = await db.batch(statements);
     if (!head?.meta.changes) throw new Error(`head_seq moved underneath coordinator for ${artifact.id}`);
@@ -497,13 +530,13 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     await this.#rebaseLateComments(artifact.id, prevSeq, nextSeq, input.splices, input.after);
     const archiveDueAt = this.#nextArchiveDueAt();
     if (archiveDueAt) await this.#alarmNoLaterThan(archiveDueAt);
-    return nextSeq;
+    return { seq: nextSeq, fromSeq: prevSeq, added: stats.added, deleted: stats.deleted };
   }
 
   /** Comments inserted against prevSeq while this commit was in flight get shifted through the same splices. */
   async #rebaseLateComments(artifactId: string, prevSeq: number, nextSeq: number, splices: Splice[], markdown: string) {
     const { results } = await this.env.DB.prepare(
-      "SELECT * FROM comment_threads WHERE artifact_id = ? AND status = 'open' AND anchor_seq = ?",
+      "SELECT * FROM comment_threads WHERE artifact_id = ? AND status = 'open' AND anchor_seq = ? AND anchor_kind = 'range'",
     )
       .bind(artifactId, prevSeq)
       .all<CommentThreadRow>();
@@ -511,15 +544,19 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     const now = Date.now();
     await this.env.DB.batch(
       results.map((row) => {
-        const mapped = mapRangeThroughSplices({ start: row.start_offset_utf16, end: row.end_offset_utf16 }, splices);
+        const mapped = mapRangeThroughSplices(
+          { start: row.start_offset_utf16 ?? 0, end: row.end_offset_utf16 ?? 0 },
+          splices,
+        );
         // Trust the mapped range only if it still covers the quote (flushes have no splice list).
+        const quote = row.quote_exact ?? "";
         const match =
-          mapped && markdown.slice(mapped.start, mapped.end) === row.quote_exact
+          mapped && markdown.slice(mapped.start, mapped.end) === quote
             ? mapped
-            : findQuote(markdown, row.quote_exact, {
+            : findQuote(markdown, quote, {
                 prefix: row.quote_prefix,
                 suffix: row.quote_suffix,
-                near: mapped?.start ?? row.start_offset_utf16,
+                near: mapped?.start ?? row.start_offset_utf16 ?? undefined,
               });
         if (!match) {
           return this.env.DB.prepare(
@@ -580,16 +617,22 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       is_public: input.isPublic ? 1 : 0,
       public_slug: input.publicSlug,
       live_viewers: 0,
+      folder_id: input.folderId ?? null,
       created_by: input.actor.id,
+      created_by_type: input.actor.type,
+      created_by_name: input.actor.name,
       updated_by: input.actor.id,
       created_at: now,
       updated_at: now,
+      deleted_at: null,
     };
+    const initialStats = lineDiffStats("", input.contentMarkdown);
     await this.env.DB.batch([
       this.env.DB.prepare(
         `INSERT INTO artifacts (id, workspace_id, title, slug, head_seq, content_storage, content_markdown,
-           r2_overflow_key, content_sha256, byte_size, is_public, public_slug, created_by, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           r2_overflow_key, content_sha256, byte_size, is_public, public_slug, folder_id, created_by, created_by_type,
+           created_by_name, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         row.id,
         row.workspace_id,
@@ -602,15 +645,18 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         row.byte_size,
         row.is_public,
         row.public_slug,
+        row.folder_id,
         row.created_by,
+        row.created_by_type,
+        row.created_by_name,
         row.updated_by,
         now,
         now,
       ),
       this.env.DB.prepare(
         `INSERT INTO artifact_revisions (id, artifact_id, workspace_id, seq, parent_seq, label, author_type, author_id,
-           author_name, byte_size, content_sha256, created_at)
-         VALUES (?, ?, ?, 1, 0, 'Created', ?, ?, ?, ?, ?, ?)`,
+           author_name, byte_size, content_sha256, lines_added, lines_deleted, created_at)
+         VALUES (?, ?, ?, 1, 0, 'Created', ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         revisionId,
         row.id,
@@ -620,8 +666,22 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         input.actor.name,
         row.byte_size,
         row.content_sha256,
+        initialStats.added,
+        initialStats.deleted,
         now,
       ),
+      activityStatement(this.env.DB, {
+        workspaceId: row.workspace_id,
+        artifactId: row.id,
+        seq: 1,
+        actorType: input.actor.type,
+        actorId: input.actor.id,
+        actorName: input.actor.name,
+        kind: "artifact_created",
+        summary: `${input.actor.name} started “${row.title}”`,
+        payload: { added: initialStats.added, folderId: row.folder_id },
+        createdAt: now,
+      }),
     ]);
     return row;
   }
@@ -686,6 +746,33 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     if (attachment?.mode === "yjs" && this.#editorSockets(ws).length === 0) {
       await this.#alarmNoLaterThan(Date.now() + EDIT_IDLE_MS);
     }
+    if (attachment?.mode === "yjs" && attachment.userId && attachment.userName) {
+      const sameUserStillHere = this.#editorSockets(ws).some(
+        (peer) => (peer.deserializeAttachment() as SocketAttachment | null)?.userId === attachment.userId,
+      );
+      const session = await this.ctx.storage.get<EditSessionInfo>("editSession");
+      if (!sameUserStillHere && session?.editors.some((editor) => editor.id === attachment.userId)) {
+        await this.ctx.storage.put("editSession", {
+          ...session,
+          editors: session.editors.filter((editor) => editor.id !== attachment.userId),
+        });
+        const [artifactRes] = await this.env.DB.batch([
+          this.env.DB.prepare("SELECT * FROM artifacts WHERE id = ?").bind(attachment.artifactId),
+        ]);
+        const artifact = artifactRes?.results[0] as ArtifactRow | undefined;
+        if (artifact) {
+          await this.#recordEditActivity(
+            artifact,
+            { actorId: attachment.userId, actorName: attachment.userName },
+            "edit_session_left",
+          );
+        }
+        await this.broadcastEvent({
+          type: "session_left",
+          payload: { actorId: attachment.userId, actorName: attachment.userName },
+        });
+      }
+    }
   }
 
   /** Opt-in Yjs edit mode (spec §4.4): hydrate Y.Doc from D1 and pin open anchors as relative positions. */
@@ -707,6 +794,11 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         if (session && !session.editors.some((e) => e.id === input.actorId)) {
           session.editors.push({ id: input.actorId, name: input.actorName });
           await this.ctx.storage.put("editSession", session);
+          await this.#recordEditActivity(artifact, input, "edit_session_joined");
+          await this.broadcastEvent({
+            type: "session_joined",
+            payload: { headSeq: artifact.head_seq, actorId: input.actorId, actorName: input.actorName },
+          });
         }
         return { headSeq: artifact.head_seq, editMode: "live_yjs" as const };
       }
@@ -736,12 +828,14 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       const threads = (threadRes?.results ?? []) as CommentThreadRow[];
       await this.env.DB.batch([
         this.env.DB.prepare("UPDATE artifacts SET edit_mode = 'live_yjs' WHERE id = ?").bind(artifact.id),
-        ...threads.map((t) => {
-          const rel = relativeAnchor(text, t.start_offset_utf16, t.end_offset_utf16);
-          return this.env.DB.prepare(
-            "UPDATE comment_threads SET yjs_rel_start_b64 = ?, yjs_rel_end_b64 = ? WHERE id = ?",
-          ).bind(rel.start, rel.end, t.id);
-        }),
+        ...threads
+          .filter((t) => t.anchor_kind === "range" && t.start_offset_utf16 !== null && t.end_offset_utf16 !== null)
+          .map((t) => {
+            const rel = relativeAnchor(text, t.start_offset_utf16 ?? 0, t.end_offset_utf16 ?? 0);
+            return this.env.DB.prepare(
+              "UPDATE comment_threads SET yjs_rel_start_b64 = ?, yjs_rel_end_b64 = ? WHERE id = ?",
+            ).bind(rel.start, rel.end, t.id);
+          }),
       ]);
       await this.ctx.storage.put<EditSessionInfo>("editSession", {
         startedSeq: artifact.head_seq,
@@ -749,12 +843,41 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         agentPatches: 0,
       });
       await this.#alarmNoLaterThan(now + EDIT_IDLE_MS);
+      await this.#recordEditActivity(artifact, input, "edit_session_started");
       await this.broadcastEvent({
         type: "edit_mode_changed",
         payload: { editMode: "live_yjs", headSeq: artifact.head_seq, actorName: input.actorName },
       });
+      await this.broadcastEvent({
+        type: "session_joined",
+        payload: { headSeq: artifact.head_seq, actorId: input.actorId, actorName: input.actorName },
+      });
       return { headSeq: artifact.head_seq, editMode: "live_yjs" as const };
     });
+  }
+
+  /** Writes one `edit_session_*` activity row for the per-document conversation (Boards 02/04). */
+  async #recordEditActivity(
+    artifact: ArtifactRow,
+    input: { actorId: string; actorName: string },
+    kind: "edit_session_started" | "edit_session_joined" | "edit_session_left",
+  ): Promise<void> {
+    const summary =
+      kind === "edit_session_started"
+        ? `${input.actorName} started editing “${artifact.title}”`
+        : kind === "edit_session_joined"
+          ? `${input.actorName} joined the edit session`
+          : `${input.actorName} left the edit session`;
+    await activityStatement(this.env.DB, {
+      workspaceId: artifact.workspace_id,
+      artifactId: artifact.id,
+      seq: artifact.head_seq,
+      actorType: "user",
+      actorId: input.actorId,
+      actorName: input.actorName,
+      kind,
+      summary,
+    }).run();
   }
 
   /**
@@ -893,6 +1016,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     const artifact = artifactRes?.results[0] as ArtifactRow | undefined;
     if (!artifact) throw new Error("not_found");
     let headSeq = artifact.head_seq;
+    let diffstats = { fromSeq: artifact.head_seq, added: 0, deleted: 0 };
 
     if (doc) {
       const before = await readContent(this.env, artifact);
@@ -901,18 +1025,19 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         const rows = (threadRes?.results ?? []) as CommentThreadRow[];
         const threads = rows.map((row) => {
           const thread = toEngineThread(row);
-          if (row.status !== "open") return thread;
+          if (row.status !== "open" || thread.document) return thread;
           const live =
             row.yjs_rel_start_b64 && row.yjs_rel_end_b64
               ? absoluteAnchor(doc, row.yjs_rel_start_b64, row.yjs_rel_end_b64)
               : null;
+          const quote = row.quote_exact ?? "";
           const anchor =
-            live && after.slice(live.start, live.end) === row.quote_exact
+            live && after.slice(live.start, live.end) === quote
               ? live
-              : findQuote(after, row.quote_exact, {
+              : findQuote(after, quote, {
                   prefix: row.quote_prefix,
                   suffix: row.quote_suffix,
-                  near: live?.start ?? row.start_offset_utf16,
+                  near: live?.start ?? row.start_offset_utf16 ?? undefined,
                 });
           if (!anchor) return { ...thread, status: "orphaned" as const };
           const { prefix, suffix } = quoteContext(after, anchor.start, anchor.end);
@@ -926,7 +1051,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
             sectionHeading: sectionHeadingAt(after, anchor.start),
           };
         });
-        headSeq = await this.#commitHead({
+        const commit = await this.#commitHead({
           artifact,
           before,
           after,
@@ -938,6 +1063,8 @@ export class ArtifactCoordinator extends DurableObject<Env> {
           replies: [],
           splices: [],
         });
+        headSeq = commit.seq;
+        diffstats = { fromSeq: commit.fromSeq, added: commit.added, deleted: commit.deleted };
       }
     }
 
@@ -946,6 +1073,17 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       this.env.DB.prepare(
         "UPDATE comment_threads SET yjs_rel_start_b64 = NULL, yjs_rel_end_b64 = NULL WHERE artifact_id = ?",
       ).bind(artifactId),
+      activityStatement(this.env.DB, {
+        workspaceId: artifact.workspace_id,
+        artifactId: artifact.id,
+        seq: headSeq,
+        actorType: actor.type,
+        actorId: actor.id,
+        actorName: actor.name,
+        kind: "edit_session_flushed",
+        summary: `${actor.name} finished editing “${artifact.title}” at seq ${headSeq}`,
+        payload: { ...diffstats, label: label ?? "Manual edit session" },
+      }),
     ]);
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec("DELETE FROM ephemeral_yjs_updates");
@@ -967,10 +1105,14 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     });
     if (headSeq !== artifact.head_seq) {
       await this.broadcastEvent({
-        type: "artifact_patched",
+        type: "artifact_updated",
         payload: {
           headSeq,
+          fromSeq: diffstats.fromSeq,
+          added: diffstats.added,
+          deleted: diffstats.deleted,
           actorName: actor.name,
+          actorType: actor.type,
           summaryLabel: label ?? "Manual edit session",
           resolvedThreadIds: [],
         },
@@ -1064,16 +1206,33 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         `UPDATE artifacts SET open_comment_count =
            (SELECT COUNT(*) FROM comment_threads WHERE artifact_id = ?1 AND status = 'open') WHERE id = ?1`,
       ).bind(artifact.id),
+      activityStatement(this.env.DB, {
+        workspaceId: artifact.workspace_id,
+        artifactId: artifact.id,
+        seq: artifact.head_seq,
+        actorType: payload.actorType,
+        actorId: payload.actorId,
+        actorName: payload.actorName,
+        kind: "artifact_patched",
+        summary: `${payload.actorName} merged a patch into the live edit session of “${artifact.title}”`,
+        payload: { mergedIntoEditSession: true, resolvedThreadIds: resolvedIds },
+        createdAt: now,
+      }),
     ]);
     const session = await this.ctx.storage.get<EditSessionInfo>("editSession");
     if (session) await this.ctx.storage.put("editSession", { ...session, agentPatches: session.agentPatches + 1 });
+    const stats = lineDiffStats(before, result.markdown);
+    const lastSplice = result.splices.at(-1);
+    const heading = lastSplice ? sectionHeadingAt(result.markdown, lastSplice.start) : null;
     await this.broadcastEvent({
-      type: "agent_status",
+      type: "session_agent_merged",
       payload: {
-        state: "merged_into_edit_session",
+        fromSeq: artifact.head_seq,
+        added: stats.added,
+        deleted: stats.deleted,
         actorName: payload.actorName,
         summaryLabel: payload.summaryLabel ?? null,
-        headingPaths: payload.operations.map((op) => op.headingPath ?? null),
+        heading,
         resolvedThreadIds: resolvedIds,
       },
     });
@@ -1134,7 +1293,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
     const message = JSON.stringify(event);
     let deliveredCount = 0;
     // Comments and member names never reach anonymous public viewers.
-    const publicSafe = ["artifact_patched", "agent_status", "edit_mode_changed"].includes(event.type);
+    const publicSafe = ["artifact_updated", "session_agent_merged", "edit_mode_changed"].includes(event.type);
     for (const ws of this.ctx.getWebSockets(publicSafe ? undefined : "access:member")) {
       try {
         ws.send(message);
@@ -1224,7 +1383,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       const before = await readContent(this.env, artifact);
       const result = applyDiff(before, target, ((threadRes?.results ?? []) as CommentThreadRow[]).map(toEngineThread));
       const label = `Restored seq ${input.seq}`;
-      const headSeq = await this.#commitHead({
+      const commit = await this.#commitHead({
         artifact,
         before,
         after: result.markdown,
@@ -1237,10 +1396,14 @@ export class ArtifactCoordinator extends DurableObject<Env> {
         splices: result.splices,
       });
       await this.broadcastEvent({
-        type: "artifact_patched",
+        type: "artifact_updated",
         payload: {
-          headSeq,
+          headSeq: commit.seq,
+          fromSeq: commit.fromSeq,
+          added: commit.added,
+          deleted: commit.deleted,
           actorName: input.actor.name,
+          actorType: input.actor.type,
           summaryLabel: label,
           resolvedThreadIds: [],
           orphanedThreadIds: result.orphanedThreadIds,
@@ -1248,7 +1411,7 @@ export class ArtifactCoordinator extends DurableObject<Env> {
       });
       return {
         success: true,
-        headSeq,
+        headSeq: commit.seq,
         appliedOps: result.splices.length,
         resolvedThreadIds: [],
         orphanedThreadIds: result.orphanedThreadIds,

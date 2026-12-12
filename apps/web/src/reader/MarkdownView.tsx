@@ -22,6 +22,10 @@ import {
   useState,
 } from "react";
 import { assetUrl } from "../api";
+
+const iconButton =
+  "inline-flex items-center justify-center gap-1.5 min-h-[34px] rounded-lg border-0 bg-transparent px-2 text-[12.5px] font-medium text-ink-2 hover:bg-paper-2";
+
 import { hastToReact } from "./hast-react";
 import { type HighlightRange, loadMath, markdownToHast, mathLoaded, needsMath } from "./pipeline";
 
@@ -43,7 +47,7 @@ function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) 
   return (
     <button
       type="button"
-      className="icon-button"
+      className={iconButton}
       onClick={() => {
         void navigator.clipboard?.writeText(text);
         setCopied(true);
@@ -93,7 +97,7 @@ function HighlightedCode({ text, lang, dataProps: data }: { text: string; lang: 
   return (
     <div className="code-block" {...data}>
       <div className="code-toolbar">
-        <span className="mono muted">{lang || "text"}</span>
+        <span className="font-mono text-muted">{lang || "text"}</span>
         <CopyButton text={text} />
       </div>
       <pre>
@@ -149,11 +153,11 @@ function MermaidDiagram({ code, ...rest }: { code: string }) {
   return (
     <figure className="mermaid" {...rest}>
       <div className="code-toolbar">
-        <span className="mono muted">mermaid</span>
+        <span className="font-mono text-muted">mermaid</span>
         <span>
           <button
             type="button"
-            className="icon-button"
+            className={iconButton}
             aria-label="Zoom out"
             onClick={() => setZoom((z) => Math.max(0.4, z - 0.2))}
           >
@@ -161,7 +165,7 @@ function MermaidDiagram({ code, ...rest }: { code: string }) {
           </button>
           <button
             type="button"
-            className="icon-button"
+            className={iconButton}
             aria-label="Zoom in"
             onClick={() => setZoom((z) => Math.min(3, z + 0.2))}
           >
@@ -171,11 +175,11 @@ function MermaidDiagram({ code, ...rest }: { code: string }) {
       </div>
       <div className="mermaid-canvas">
         {error ? (
-          <pre className="muted">{code}</pre>
+          <pre className="text-muted">{code}</pre>
         ) : svg ? (
           <RawHtml html={svg} style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }} />
         ) : (
-          <span className="muted">Rendering diagram…</span>
+          <span className="text-muted">Rendering diagram…</span>
         )}
       </div>
     </figure>
@@ -255,6 +259,15 @@ function cellTexts(row: Element): string[] {
 
 function SortableTable({ node, children, ...props }: WithNode<"table">) {
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Keyboard users sort from the toolbar; the header row mirrors the state for screen readers.
+  useEffect(() => {
+    const cells = scrollRef.current?.querySelectorAll("th") ?? [];
+    cells.forEach((cell, index) => {
+      cell.setAttribute("aria-sort", sort?.col === index ? (sort.dir === 1 ? "ascending" : "descending") : "none");
+    });
+  }, [sort]);
   const sections = (node?.children ?? []).filter((c): c is Element => c.type === "element");
   const header = rowsOf(sections.find((s) => s.tagName === "thead"))[0];
   const body = rowsOf(sections.find((s) => s.tagName === "tbody"));
@@ -265,26 +278,55 @@ function SortableTable({ node, children, ...props }: WithNode<"table">) {
   return (
     <div className="table-wrap">
       <div className="code-toolbar">
-        <span className="muted small">
-          {headers.map((h, i) => (
+        <span className="flex items-center gap-1.5 text-[12.5px] text-muted">
+          Sort
+          <select
+            aria-label="Sort by column"
+            value={sort ? String(sort.col) : ""}
+            onChange={(event) => {
+              const next = event.target.value;
+              setSort(next === "" ? null : { col: Number(next), dir: 1 });
+            }}
+            className="min-h-7 rounded-md border border-field bg-surface py-0 pl-1.5 text-xs text-ink"
+          >
+            <option value="">None</option>
+            {headers.map((header, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: repeated header labels are distinguished by position
+              <option key={`${index}-${header}`} value={index}>
+                {header || `Column ${index + 1}`}
+              </option>
+            ))}
+          </select>
+          {sort ? (
             <button
-              key={h}
               type="button"
-              className="sort-chip"
-              onClick={() =>
-                setSort((s) => (s?.col === i ? { col: i, dir: s.dir === 1 ? -1 : 1 } : { col: i, dir: 1 }))
-              }
+              className="min-h-7 rounded-md border border-field bg-surface px-1.5 text-xs text-ink hover:bg-paper"
+              aria-label={sort.dir === 1 ? "Sort descending" : "Sort ascending"}
+              onClick={() => setSort((current) => (current ? { ...current, dir: current.dir === 1 ? -1 : 1 } : null))}
             >
-              {h} {sort?.col === i ? (sort.dir === 1 ? "↑" : "↓") : ""}
+              {sort.dir === 1 ? "↑" : "↓"}
             </button>
-          ))}
+          ) : null}
         </span>
         <span>
           <CopyButton text={csv} label="CSV" />
           <CopyButton text={md} label="Markdown" />
         </span>
       </div>
-      <div className="table-scroll">
+      {/* Sorting lives on the header cells, which already print the column names. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: header clicks only reorder rows; the data stays readable either way */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the same data is available in the unified diff and CSV copy */}
+      <div
+        ref={scrollRef}
+        className="table-scroll"
+        onClick={(event) => {
+          const cell = (event.target as HTMLElement).closest("th");
+          if (!cell) return;
+          const index = Array.from(cell.parentElement?.children ?? []).indexOf(cell);
+          if (index < 0) return;
+          setSort((s) => (s?.col === index ? { col: index, dir: s.dir === 1 ? -1 : 1 } : { col: index, dir: 1 }));
+        }}
+      >
         <TableSort.Provider value={sort}>
           <table {...props}>{children}</table>
         </TableSort.Provider>

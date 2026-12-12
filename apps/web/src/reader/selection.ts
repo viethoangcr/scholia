@@ -3,6 +3,8 @@ export interface SourceSelection {
   end: number;
   quote: string;
   rect: DOMRect;
+  /** Sequence the offsets were measured against, so a stale anchor is rejected instead of guessed. */
+  seq?: number;
 }
 
 function offsetElement(node: Node, root: HTMLElement): HTMLElement | null {
