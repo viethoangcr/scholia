@@ -19,7 +19,7 @@
     "db:migrate:remote": "pnpm cf:config && pnpm --filter @scholia/api db:migrate:remote"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "vitest": "^5.1.2"
   }
 }

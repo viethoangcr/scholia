@@ -24,12 +24,12 @@
     "codemirror": "^6.0.2",
     "katex": "^0.19.1",
     "lib0": "^0.2.120",
-    "lucide-react": "^1.84.0",
+    "lucide-react": "^1.87.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-gfm": "^3.1.0",
     "mdast-util-math": "^3.0.0",
     "mdast-util-to-hast": "^13.2.2",
-    "mermaid": "^12.4.0",
+    "mermaid": "^12.4.1",
     "micromark-extension-gfm": "^3.0.0",
     "micromark-extension-math": "^3.1.0",
     "react": "^19.3.1",
@@ -41,17 +41,17 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/hast": "^3.0.5",
     "@types/katex": "^0.16.8",
     "@types/mdast": "^4.0.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.0",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.169.1",
+    "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "^4.3.5",
-    "@tailwindcss/vite": "^4.3.5"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   }
 }
