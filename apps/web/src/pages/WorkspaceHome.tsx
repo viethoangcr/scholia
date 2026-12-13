@@ -12,6 +12,7 @@ import {
   type SearchResults,
   type Workspace,
 } from "../api";
+import { Select } from "../components/Select";
 import { Link, navigate, usePath } from "../router";
 import { AppRail, useShellInfo } from "../shell";
 import { btnDark, btnOutline, card, chipOff, chipOn, field, skeleton, timeAgo } from "../ui";
@@ -158,6 +159,17 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
       }),
     );
   }, [me.workspaces]);
+  const workspaceOptions = useMemo(
+    () => [
+      ...me.workspaces.map((entry) => ({
+        value: entry.slug,
+        label: workspaceLabels.get(entry.id) ?? entry.name,
+      })),
+      { value: "__new__", label: "+ New workspace" },
+    ],
+    [me.workspaces, workspaceLabels],
+  );
+  const switchWorkspace = (next: string) => navigate(next === "__new__" ? "/login" : `/w/${next}`);
   const unreadCount = info.unread || (artifacts ?? []).filter((a) => a.unread).length;
   const viewLabel = view === "favorites" ? "Favourites" : view === "recent" ? "Recent" : "Updates";
   const activeFolder = folders.find((f) => f.id === folder);
@@ -171,25 +183,17 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
           aria-label="Folders"
         >
           <div className="px-2.5">
-            {me.workspaces.length > 1 ? (
-              <select
-                aria-label="Switch workspace"
-                value={ws}
-                onChange={(event) => navigate(`/w/${event.target.value}`)}
-                className="block w-full cursor-pointer truncate rounded border-0 bg-transparent py-0 pl-0 pr-7 text-[15px] font-bold text-ink [background-position:right_4px_center] focus-visible:outline-offset-4"
-              >
-                {me.workspaces.map((entry) => (
-                  <option key={entry.id} value={entry.slug}>
-                    {workspaceLabels.get(entry.id) ?? entry.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <strong className="block text-[15px] font-bold">{workspace?.name ?? ws}</strong>
-            )}
-            <span className="text-[12.5px] text-muted">
+            <Select
+              size="ghost"
+              ariaLabel="Switch workspace"
+              value={ws}
+              onChange={switchWorkspace}
+              className="w-full px-0 text-[15px] font-bold hover:bg-transparent"
+              options={workspaceOptions}
+            />
+            <div className="mt-0.5 block text-[12.5px] text-muted">
               {workspace?.members ?? "–"} people · {workspace?.agents ?? "–"} agent{workspace?.agents === 1 ? "" : "s"}
-            </span>
+            </div>
           </div>
           <ul className="flex list-none flex-col gap-0.5 text-sm">
             <li>
@@ -312,7 +316,7 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
               </div>
               <button
                 type="button"
-                className="inline-flex h-11 items-center gap-2 rounded-xl border-0 bg-ink px-4.5 text-sm font-semibold text-white hover:bg-rail-active disabled:opacity-50 max-sm:w-full max-sm:justify-center"
+                className="inline-flex h-11 items-center gap-2 rounded-xl border-0 bg-ink px-4.5 text-sm font-semibold text-surface hover:opacity-90 disabled:opacity-50 max-sm:w-full max-sm:justify-center"
                 disabled={!canWrite}
                 title={canWrite ? undefined : "Editors and owners can create documents"}
                 onClick={() => setCreating(true)}
@@ -325,20 +329,14 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
               className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden"
               aria-label="Workspace views"
             >
-              {me.workspaces.length > 1 ? (
-                <select
-                  aria-label="Switch workspace"
-                  value={ws}
-                  onChange={(event) => navigate(`/w/${event.target.value}`)}
-                  className="h-8 max-w-[180px] shrink-0 cursor-pointer truncate rounded-full border border-field bg-surface pl-3 pr-7 text-[12.5px] font-medium text-ink"
-                >
-                  {me.workspaces.map((entry) => (
-                    <option key={entry.id} value={entry.slug}>
-                      {workspaceLabels.get(entry.id) ?? entry.name}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
+              <Select
+                size="sm"
+                ariaLabel="Switch workspace"
+                value={ws}
+                onChange={switchWorkspace}
+                className="h-8 max-w-[180px] shrink-0 rounded-full px-3 text-[12.5px] font-medium"
+                options={workspaceOptions}
+              />
               {(
                 [
                   ["updates", "Updates"],
@@ -350,7 +348,7 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
                   key={key}
                   href={`/w/${ws}?view=${key}`}
                   className={`min-h-8 whitespace-nowrap rounded-full border px-3 py-1 text-[12.5px] no-underline ${
-                    view === key ? "border-ink bg-ink font-semibold text-white" : "border-field bg-surface text-ink"
+                    view === key ? "border-ink bg-ink font-semibold text-surface" : "border-field bg-surface text-ink"
                   }`}
                 >
                   {label}
@@ -362,7 +360,7 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
                   href={`/w/${ws}?view=updates&folder=${encodeURIComponent(entry.id)}`}
                   className={`flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[12.5px] no-underline ${
                     folder === entry.id
-                      ? "border-ink bg-ink font-semibold text-white"
+                      ? "border-ink bg-ink font-semibold text-surface"
                       : "border-field bg-surface text-ink"
                   }`}
                 >
@@ -577,14 +575,14 @@ function UpdateRow({ ws, artifact }: { ws: string; artifact: Artifact }) {
     <li className="border-t border-line-soft first:border-t-0">
       <Link
         href={`/w/${ws}/a/${artifact.slug}`}
-        className="flex flex-wrap items-center gap-3.5 px-5 py-4 text-ink no-underline hover:bg-[#FAF9F7] hover:text-ink hover:no-underline max-lg:gap-2.5 max-lg:px-4 max-lg:py-3.5"
+        className="flex flex-wrap items-center gap-3.5 px-5 py-4 text-ink no-underline hover:bg-paper-2 hover:text-ink hover:no-underline max-lg:gap-2.5 max-lg:px-4 max-lg:py-3.5"
       >
         <span
           className={`h-2 w-2 flex-none rounded-full ${artifact.unread ? "bg-orange" : "bg-transparent"}`}
           aria-hidden="true"
         />
         <span
-          className="flex h-[46px] w-[38px] flex-none flex-col gap-[3px] rounded-md border border-line bg-[#FAF9F7] px-1.5 py-[7px]"
+          className="flex h-[46px] w-[38px] flex-none flex-col gap-[3px] rounded-md border border-line bg-paper-2 px-1.5 py-[7px]"
           aria-hidden="true"
         >
           <span className="h-[3px] w-[70%] rounded-sm" style={{ background: artifact.folder?.color ?? "#DCDAD5" }} />
@@ -612,7 +610,7 @@ function UpdateRow({ ws, artifact }: { ws: string; artifact: Artifact }) {
           ) : (
             <span className="w-[52px] text-center">—</span>
           )}
-          <span className="font-mono text-xs">seq {artifact.headSeq}</span>
+          <span className="font-mono text-xs">v{artifact.headSeq}</span>
           <span className="w-16 text-right max-lg:w-auto">{timeAgo(activity?.at ?? artifact.updatedAt)}</span>
         </span>
       </Link>
@@ -698,6 +696,7 @@ function NewDocumentDialog({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [folderName, setFolderName] = useState("");
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -760,17 +759,17 @@ function NewDocumentDialog({
             autoFocus
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-[12.5px] text-muted">
-          Folder
-          <select name="folder" defaultValue="" className={`${field} text-sm`}>
-            <option value="">No folder</option>
-            {folders.map((f) => (
-              <option key={f.id} value={f.name}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex flex-col gap-1.5 text-[12.5px] text-muted">
+          <span>Folder</span>
+          <Select
+            name="folder"
+            ariaLabel="Folder"
+            value={folderName}
+            onChange={setFolderName}
+            className="w-full"
+            options={[{ value: "", label: "No folder" }, ...folders.map((f) => ({ value: f.name, label: f.name }))]}
+          />
+        </div>
         <label className="flex flex-col gap-1.5 text-[12.5px] text-muted">
           Markdown
           <textarea name="content" rows={8} defaultValue={"# Untitled\n\n"} className={`${field} text-sm`} />

@@ -124,13 +124,13 @@
 
   /* Comment anchors rendered from UTF-16 offsets (§5.1) */
   .markdown-body mark.comment-anchor {
-    background: #fff6e8;
+    background: var(--color-quote-bg);
     box-shadow: inset 0 -2px 0 var(--color-orange-line);
     cursor: pointer;
   }
 
   .markdown-body mark.comment-anchor.active {
-    background: #ffe9c9;
+    background: var(--color-quote-active);
     box-shadow: inset 0 -2px 0 var(--color-orange);
   }
 
@@ -222,7 +222,7 @@
   .markdown-body .callout {
     display: block;
     padding: 16px 18px;
-    border: 1px solid #dde1fa;
+    border: 1px solid var(--color-callout-info-border);
     border-radius: 12px;
     background: var(--color-indigo-soft);
   }
@@ -246,13 +246,13 @@
   }
 
   .markdown-body .callout-body {
-    color: #2b2e52;
+    color: var(--color-callout-info-ink);
   }
 
   .markdown-body .callout-tip,
   .markdown-body .callout-success {
-    border-color: #bfe3ce;
-    background: #f3fbf6;
+    border-color: var(--color-callout-tip-border);
+    background: var(--color-callout-tip-bg);
   }
 
   .markdown-body .callout-tip .callout-title,
@@ -263,18 +263,18 @@
   .markdown-body .callout-warning,
   .markdown-body .callout-caution,
   .markdown-body .callout-important {
-    border-color: #f4d3a6;
-    background: #fff8ec;
+    border-color: var(--color-callout-warn-border);
+    background: var(--color-callout-warn-bg);
   }
 
   .markdown-body .callout-warning .callout-title,
   .markdown-body .callout-caution .callout-title,
   .markdown-body .callout-important .callout-title {
-    color: #8a4208;
+    color: var(--color-orange-ink);
   }
 
   .markdown-body .callout-danger {
-    border-color: #f0c4bf;
+    border-color: var(--color-callout-danger-border);
     background: var(--color-red-soft);
   }
 
@@ -296,7 +296,7 @@
 
   .markdown-body .table-wrap > .code-toolbar {
     border-bottom: 1px solid var(--color-line);
-    background: #fafbfc;
+    background: var(--color-table-toolbar);
     color: var(--color-ink-2);
   }
 
@@ -318,7 +318,7 @@
 
   .markdown-body th {
     padding: 11px 16px;
-    background: #faf9f7;
+    background: var(--color-table-head);
     color: var(--color-ink-2);
     font-size: 13px;
     font-weight: 600;
@@ -382,6 +382,6 @@
   }
 
   .markdown-body mark.comment-anchor.active {
-    background: #ffd79c;
+    background: var(--color-quote-active);
   }
 }

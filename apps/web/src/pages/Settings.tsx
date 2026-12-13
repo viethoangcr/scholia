@@ -1,6 +1,7 @@
 import { Check, ChevronLeft } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type AgentToken, ApiError, api, type Me, type Member, post, type Role } from "../api";
+import { Select } from "../components/Select";
 import { Link } from "../router";
 import { AppRail, useShellInfo } from "../shell";
 import { Avatar, Badge, btnDark, btnPrimary, card, copyText, field, timeAgo } from "../ui";
@@ -15,7 +16,7 @@ const ROLE_CAPABILITY: Record<Role, string> = {
 };
 
 const dangerButton =
-  "inline-flex min-h-9 items-center rounded-lg border border-[#F0C4BF] bg-surface px-3 text-[13px] font-medium text-red hover:bg-red-soft";
+  "inline-flex min-h-9 items-center rounded-lg border border-[var(--color-callout-danger-border)] bg-surface px-3 text-[13px] font-medium text-red hover:bg-red-soft";
 
 export function Settings({ ws, me }: { ws: string; me: Me }) {
   const info = useShellInfo(ws);
@@ -25,6 +26,8 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
   const [created, setCreated] = useState<{ name: string; secret: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [tokenRole, setTokenRole] = useState("editor");
+  const [inviteRole, setInviteRole] = useState("commenter");
   const role = me.workspaces.find((w) => w.slug === ws || w.id === ws)?.role;
 
   const load = useCallback(() => {
@@ -167,11 +170,18 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
                         aria-label="Token name"
                         className={`${field} w-[180px] text-sm`}
                       />
-                      <select name="role" defaultValue="editor" aria-label="Token role" className={`${field} text-sm`}>
-                        <option value="editor">Editor</option>
-                        <option value="commenter">Commenter</option>
-                        <option value="viewer">Viewer</option>
-                      </select>
+                      <Select
+                        name="role"
+                        ariaLabel="Token role"
+                        value={tokenRole}
+                        onChange={setTokenRole}
+                        className="min-w-[128px]"
+                        options={[
+                          { value: "editor", label: "Editor" },
+                          { value: "commenter", label: "Commenter" },
+                          { value: "viewer", label: "Viewer" },
+                        ]}
+                      />
                       <button type="submit" className={btnDark}>
                         New token
                       </button>
@@ -252,15 +262,22 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
                       className={`${field} text-sm`}
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-xs text-muted">
-                    Role
-                    <select name="role" defaultValue="commenter" className={`${field} text-sm`}>
-                      <option value="owner">Owner</option>
-                      <option value="editor">Editor</option>
-                      <option value="commenter">Commenter</option>
-                      <option value="viewer">Viewer</option>
-                    </select>
-                  </label>
+                  <div className="flex flex-col gap-1 text-xs text-muted">
+                    <span>Role</span>
+                    <Select
+                      name="role"
+                      ariaLabel="Member role"
+                      value={inviteRole}
+                      onChange={setInviteRole}
+                      className="min-w-[140px]"
+                      options={[
+                        { value: "owner", label: "Owner" },
+                        { value: "editor", label: "Editor" },
+                        { value: "commenter", label: "Commenter" },
+                        { value: "viewer", label: "Viewer" },
+                      ]}
+                    />
+                  </div>
                   <button type="submit" className={btnDark}>
                     Invite
                   </button>

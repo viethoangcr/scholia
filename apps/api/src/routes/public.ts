@@ -9,14 +9,14 @@ export function publicCacheKey(artifactId: string, headSeq: number): Request {
   return new Request(`https://scholia.cache/public/${artifactId}/seq/${headSeq}`);
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const publicRoutes = new Hono<AppEnv>().get("/artifacts/:slugOrId", async (c) => {
   const key = c.req.param("slugOrId");
-  const head = await c.env.DB.prepare(
-    `SELECT id, head_seq FROM artifacts
-     WHERE (public_slug = ?1 OR id = ?1) AND is_public = 1 AND deleted_at IS NULL`,
-  )
-    .bind(key)
-    .first<{ id: string; head_seq: number }>();
+  const sql = UUID_RE.test(key)
+    ? "SELECT id, head_seq FROM artifacts WHERE id = ? AND is_public = 1 AND deleted_at IS NULL"
+    : "SELECT id, head_seq FROM artifacts WHERE public_slug = ? AND is_public = 1 AND deleted_at IS NULL";
+  const head = await c.env.DB.prepare(sql).bind(key).first<{ id: string; head_seq: number }>();
   if (!head) throw new HttpError(404, "not_found");
 
   const etag = `"art-${head.id}-seq-${head.head_seq}"`;

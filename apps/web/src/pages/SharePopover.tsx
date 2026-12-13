@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, type ArtifactResponse, api, artifactPath, type Folder, type Member, patch, post } from "../api";
+import { Select } from "../components/Select";
 import { btnDark, btnOutline, btnPrimary, copyText, field } from "../ui";
 
 function CopyField({ value, label, accent = false }: { value: string; label: string; accent?: boolean }) {
@@ -213,43 +214,34 @@ export function SharePopover({
       <hr className="border-0 border-t border-line-soft" />
 
       <section className="flex flex-col gap-2">
-        <label htmlFor="share-folder" className="text-[13px] font-medium text-muted">
-          Move to folder
-        </label>
-        <select
-          id="share-folder"
+        <span className="text-[13px] font-medium text-muted">Move to folder</span>
+        <Select
+          ariaLabel="Move to folder"
           value={folderId}
           disabled={folderBusy || !canEdit}
-          title={canEdit ? undefined : "Only editors can move documents"}
-          onChange={(event) => void moveToFolder(event.target.value)}
-          className={`${field} text-sm`}
-        >
-          <option value="">No folder</option>
-          {folders.map((folder) => (
-            <option key={folder.id} value={folder.id}>
-              {folder.name}
-            </option>
-          ))}
-        </select>
+          onChange={(next) => void moveToFolder(next)}
+          className="w-full"
+          options={[
+            { value: "", label: "No folder" },
+            ...folders.map((folder) => ({ value: folder.id, label: folder.name })),
+          ]}
+        />
         {folderError ? <p className="text-[12.5px] text-red">{folderError}</p> : null}
       </section>
 
       <section className="flex flex-col gap-2">
         <h3 className="text-[13px] font-medium text-muted">Request review</h3>
-        <select
-          aria-label="Reviewer"
+        <Select
+          ariaLabel="Reviewer"
           value={reviewer}
           disabled={reviewBusy}
-          onChange={(event) => setReviewer(event.target.value)}
-          className={`${field} text-sm`}
-        >
-          <option value="">Choose a member</option>
-          {members.map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.displayName}
-            </option>
-          ))}
-        </select>
+          onChange={setReviewer}
+          className="w-full"
+          options={[
+            { value: "", label: "Choose a member" },
+            ...members.map((member) => ({ value: member.id, label: member.displayName })),
+          ]}
+        />
         <input
           value={note}
           onChange={(event) => setNote(event.target.value)}

@@ -55,9 +55,9 @@ const TOC_KEY = "scholia.toc.pinned";
 const iconButton =
   "inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border-0 bg-transparent text-ink-2 hover:bg-paper-2";
 const threadCard = "flex cursor-pointer flex-col gap-3 rounded-2xl border border-line bg-surface p-3.5";
-const threadCardActive = "border-orange-line shadow-[0_0_0_3px_#FFF1DE]";
+const threadCardActive = "border-orange-line shadow-[0_0_0_3px_var(--color-orange-soft)]";
 const quoteBlock =
-  "block w-full rounded-lg bg-[#FFF6E8] px-2.5 py-[7px] text-left text-[13px] leading-normal text-[#5A4A33] shadow-[inset_2px_0_0_#F3B46E]";
+  "block w-full rounded-lg bg-[var(--color-quote-bg)] px-2.5 py-[7px] text-left text-[13px] leading-normal text-[var(--color-quote-ink)] shadow-[inset_2px_0_0_var(--color-orange-line)]";
 const messageRow = "flex items-start gap-2.5";
 const messageMeta = "text-[13px] [&>span]:text-muted";
 const messageText = "text-sm leading-[1.55] text-ink-3 [overflow-wrap:anywhere]";
@@ -501,7 +501,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                   {artifact.title}
                 </span>
                 <span className="truncate font-mono text-[11px] text-muted lg:hidden">
-                  seq {artifact.headSeq} · updated {timeAgo(artifact.updatedAt)}
+                  v{artifact.headSeq} · updated {timeAgo(artifact.updatedAt)}
                 </span>
               </span>
               <button
@@ -556,7 +556,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                 <button
                   ref={shareRef}
                   type="button"
-                  className="inline-flex h-10 items-center gap-[7px] rounded-[9px] border-0 bg-ink px-4 text-[13.5px] font-semibold text-white hover:bg-rail-active max-lg:hidden"
+                  className="inline-flex h-10 items-center gap-[7px] rounded-[9px] border-0 bg-ink px-4 text-[13.5px] font-semibold text-surface hover:opacity-90 max-lg:hidden"
                   onClick={() => setSharing((s) => !s)}
                 >
                   Share
@@ -655,7 +655,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                             return (
                               <span key={heading.offset} className="flex items-center gap-1">
                                 <span
-                                  className={`block h-[3px] rounded-sm ${i === currentHeading ? "w-5 bg-ink" : count ? "w-3 bg-indigo" : "w-3 bg-[#C9C6BF]"}`}
+                                  className={`block h-[3px] rounded-sm ${i === currentHeading ? "w-5 bg-ink" : count ? "w-3 bg-indigo" : "w-3 bg-field-strong"}`}
                                 />
                                 <span
                                   className={`h-[5px] w-[5px] rounded-full ${count ? "bg-orange" : "bg-transparent"}`}
@@ -706,7 +706,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                       {artifact.folder?.name ?? "Document"}
                     </span>
                     <span className="rounded-[7px] bg-paper-2 px-[9px] py-1.5 font-mono text-ink-2">
-                      seq {artifact.headSeq}
+                      v{artifact.headSeq}
                     </span>
                     {artifact.isPublic ? (
                       <span className="rounded-[7px] bg-paper-2 px-[9px] py-1.5 font-medium text-ink-2">Public</span>
@@ -1040,7 +1040,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
         >
           <Check size={16} className="flex-none text-[#7FD3A0]" />
           <span>
-            Updated to <span className="font-mono text-[#D7D9DF]">seq {toast.headSeq}</span>
+            Updated to <span className="font-mono text-[#D7D9DF]">v{toast.headSeq}</span>
             {toast.resolved ? ` — ${toast.resolved} comment${toast.resolved === 1 ? "" : "s"} resolved` : ""}
             {toast.added || toast.deleted ? (
               <span className="text-muted">
@@ -1251,7 +1251,7 @@ function PatchEntry({ ws, id, revision }: { ws: string; id: string; revision: Re
         >
           <span className="flex justify-between gap-2 text-xs">
             <span className="font-mono text-ink-2">
-              seq {revision.parentSeq} → {revision.seq}
+              v{revision.parentSeq} → v{revision.seq}
             </span>
             <span>
               <span className="font-semibold text-green">+{added}</span>{" "}
@@ -1380,7 +1380,7 @@ function ThreadCard({
     // biome-ignore lint/a11y/useKeyWithClickEvents: clicking the card focuses it; the reply box and buttons are keyboard reachable
     <article
       id={`thread-${thread.id}`}
-      className={`${threadCard} ${active ? threadCardActive : ""} ${thread.status === "resolved" ? "bg-pane" : ""} ${thread.status === "orphaned" ? "border-[#F0C4BF]" : ""}`}
+      className={`${threadCard} ${active ? threadCardActive : ""} ${thread.status === "resolved" ? "bg-pane" : ""} ${thread.status === "orphaned" ? "border-[var(--color-callout-danger-border)]" : ""}`}
       onClick={onFocus}
     >
       <div className="flex items-center gap-2 text-xs text-muted">
@@ -1392,7 +1392,7 @@ function ThreadCard({
             className={`ml-auto inline-flex rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${thread.status === "orphaned" ? "bg-red-tint text-red-ink" : "bg-green-tint text-green-ink"}`}
           >
             {thread.status === "resolved"
-              ? `Resolved in seq ${thread.resolvedInSeq ?? ""}`
+              ? `Resolved in v${thread.resolvedInSeq ?? ""}`
               : "Orphaned — re-attach or close"}
           </span>
         ) : null}
@@ -1613,7 +1613,7 @@ function DocumentComposer({
         </button>
         <button
           type="button"
-          className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-lg border-0 bg-ink text-white"
+          className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-lg border-0 bg-ink text-surface"
           aria-label="Send"
           title="Send"
           disabled={!body.trim() || busy}
