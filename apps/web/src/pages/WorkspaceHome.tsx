@@ -159,6 +159,17 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
       }),
     );
   }, [me.workspaces]);
+  const workspaceOptions = useMemo(
+    () => [
+      ...me.workspaces.map((entry) => ({
+        value: entry.slug,
+        label: workspaceLabels.get(entry.id) ?? entry.name,
+      })),
+      { value: "__new__", label: "+ New workspace" },
+    ],
+    [me.workspaces, workspaceLabels],
+  );
+  const switchWorkspace = (next: string) => navigate(next === "__new__" ? "/login" : `/w/${next}`);
   const unreadCount = info.unread || (artifacts ?? []).filter((a) => a.unread).length;
   const viewLabel = view === "favorites" ? "Favourites" : view === "recent" ? "Recent" : "Updates";
   const activeFolder = folders.find((f) => f.id === folder);
@@ -172,24 +183,17 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
           aria-label="Folders"
         >
           <div className="px-2.5">
-            {me.workspaces.length > 1 ? (
-              <Select
-                size="ghost"
-                ariaLabel="Switch workspace"
-                value={ws}
-                onChange={(slug) => navigate(`/w/${slug}`)}
-                className="w-full px-0 text-[15px] font-bold hover:bg-transparent"
-                options={me.workspaces.map((entry) => ({
-                  value: entry.slug,
-                  label: workspaceLabels.get(entry.id) ?? entry.name,
-                }))}
-              />
-            ) : (
-              <strong className="block text-[15px] font-bold">{workspace?.name ?? ws}</strong>
-            )}
-            <span className="text-[12.5px] text-muted">
+            <Select
+              size="ghost"
+              ariaLabel="Switch workspace"
+              value={ws}
+              onChange={switchWorkspace}
+              className="w-full px-0 text-[15px] font-bold hover:bg-transparent"
+              options={workspaceOptions}
+            />
+            <div className="mt-0.5 block text-[12.5px] text-muted">
               {workspace?.members ?? "–"} people · {workspace?.agents ?? "–"} agent{workspace?.agents === 1 ? "" : "s"}
-            </span>
+            </div>
           </div>
           <ul className="flex list-none flex-col gap-0.5 text-sm">
             <li>
@@ -325,19 +329,14 @@ export function WorkspaceHome({ ws, me }: { ws: string; me: Me; onWorkspacesChan
               className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden"
               aria-label="Workspace views"
             >
-              {me.workspaces.length > 1 ? (
-                <Select
-                  size="sm"
-                  ariaLabel="Switch workspace"
-                  value={ws}
-                  onChange={(slug) => navigate(`/w/${slug}`)}
-                  className="h-8 max-w-[180px] shrink-0 rounded-full px-3 text-[12.5px] font-medium"
-                  options={me.workspaces.map((entry) => ({
-                    value: entry.slug,
-                    label: workspaceLabels.get(entry.id) ?? entry.name,
-                  }))}
-                />
-              ) : null}
+              <Select
+                size="sm"
+                ariaLabel="Switch workspace"
+                value={ws}
+                onChange={switchWorkspace}
+                className="h-8 max-w-[180px] shrink-0 rounded-full px-3 text-[12.5px] font-medium"
+                options={workspaceOptions}
+              />
               {(
                 [
                   ["updates", "Updates"],
@@ -576,14 +575,14 @@ function UpdateRow({ ws, artifact }: { ws: string; artifact: Artifact }) {
     <li className="border-t border-line-soft first:border-t-0">
       <Link
         href={`/w/${ws}/a/${artifact.slug}`}
-        className="flex flex-wrap items-center gap-3.5 px-5 py-4 text-ink no-underline hover:bg-[#FAF9F7] hover:text-ink hover:no-underline max-lg:gap-2.5 max-lg:px-4 max-lg:py-3.5"
+        className="flex flex-wrap items-center gap-3.5 px-5 py-4 text-ink no-underline hover:bg-paper-2 hover:text-ink hover:no-underline max-lg:gap-2.5 max-lg:px-4 max-lg:py-3.5"
       >
         <span
           className={`h-2 w-2 flex-none rounded-full ${artifact.unread ? "bg-orange" : "bg-transparent"}`}
           aria-hidden="true"
         />
         <span
-          className="flex h-[46px] w-[38px] flex-none flex-col gap-[3px] rounded-md border border-line bg-[#FAF9F7] px-1.5 py-[7px]"
+          className="flex h-[46px] w-[38px] flex-none flex-col gap-[3px] rounded-md border border-line bg-paper-2 px-1.5 py-[7px]"
           aria-hidden="true"
         >
           <span className="h-[3px] w-[70%] rounded-sm" style={{ background: artifact.folder?.color ?? "#DCDAD5" }} />

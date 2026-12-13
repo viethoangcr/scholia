@@ -16,7 +16,7 @@ const ROLE_CAPABILITY: Record<Role, string> = {
 };
 
 const dangerButton =
-  "inline-flex min-h-9 items-center rounded-lg border border-[#F0C4BF] bg-surface px-3 text-[13px] font-medium text-red hover:bg-red-soft";
+  "inline-flex min-h-9 items-center rounded-lg border border-[var(--color-callout-danger-border)] bg-surface px-3 text-[13px] font-medium text-red hover:bg-red-soft";
 
 export function Settings({ ws, me }: { ws: string; me: Me }) {
   const info = useShellInfo(ws);

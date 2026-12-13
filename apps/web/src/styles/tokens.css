@@ -114,50 +114,50 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-paper: #111216;
-  --color-surface: #181a20;
-  --color-pane: #14161b;
+  --color-paper: #121318;
+  --color-surface: #1b1d24;
+  --color-pane: #16181f;
   --color-rail: #0c0d10;
-  --color-rail-active: #252832;
-  --color-rail-icon: #9ca1b0;
+  --color-rail-active: #272b36;
+  --color-rail-icon: #a6adbd;
 
-  --color-ink: #f0f1f5;
-  --color-ink-2: #c4c8d4;
-  --color-ink-3: #e0e3ec;
-  --color-muted: #8e94a4;
-  --color-faint: #636978;
+  --color-ink: #f4f5f8;
+  --color-ink-2: #d2d6e0;
+  --color-ink-3: #e6e8f0;
+  --color-muted: #a6adbd;
+  --color-faint: #7d8496;
 
-  --color-line: #272a33;
-  --color-line-soft: #1f222a;
-  --color-field: #2e323d;
-  --color-field-strong: #3b404e;
+  --color-line: #2d313d;
+  --color-line-soft: #242833;
+  --color-field: #363b49;
+  --color-field-strong: #464c5e;
 
-  --color-indigo: #7480ff;
-  --color-indigo-ink: #a5afff;
-  --color-indigo-deep: #c5ccff;
-  --color-indigo-tint: #23284d;
-  --color-indigo-line: #3b4482;
-  --color-indigo-soft: #1a1e38;
+  --color-indigo: #7b86ff;
+  --color-indigo-ink: #b3bcff;
+  --color-indigo-deep: #d0d6ff;
+  --color-indigo-tint: #252b54;
+  --color-indigo-line: #434d94;
+  --color-indigo-soft: #1c203d;
 
-  --color-orange: #f08a2c;
-  --color-orange-ink: #ffc078;
-  --color-orange-tint: #3d2814;
-  --color-orange-soft: #2e1f11;
-  --color-orange-mark: #6b4218;
-  --color-orange-line: #9a5b1e;
+  --color-orange: #f2933a;
+  --color-orange-ink: #ffca8a;
+  --color-orange-tint: #472e17;
+  --color-orange-soft: #362413;
+  --color-orange-mark: #75491c;
+  --color-orange-line: #a86522;
 
-  --color-green: #45a86d;
-  --color-green-ink: #8ce0ad;
-  --color-green-tint: #173324;
+  --color-green: #4dba78;
+  --color-green-ink: #99ebb9;
+  --color-green-tint: #193b29;
 
-  --color-red: #e55b47;
-  --color-red-ink: #ffb0a3;
-  --color-red-tint: #3d1d19;
-  --color-red-soft: #2e1613;
+  --color-red: #f06a56;
+  --color-red-ink: #ffbdb3;
+  --color-red-tint: #45201c;
+  --color-red-soft: #361916;
 
-  --color-paper-2: #1f2229;
-  --color-paper-3: #252831;
-  --color-selection: #2a3166;
+  --color-paper-2: #242731;
+  --color-paper-3: #2b2f3b;
+  --color-selection: #2e3670;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
   --shadow-md: 0 10px 28px rgb(0 0 0 / 0.45);

@@ -286,7 +286,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
                 </div>
 
                 {resolved.length ? (
-                  <section className="flex flex-col gap-3 rounded-xl border border-[#BFE3CE] bg-surface p-4">
+                  <section className="flex flex-col gap-3 rounded-xl border border-[var(--color-callout-tip-border)] bg-surface p-4">
                     <h3 className="flex items-center gap-2 text-sm font-semibold text-green-ink">
                       <Check size={16} /> Resolved in this patch
                     </h3>
@@ -297,7 +297,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
                         return (
                           <div
                             key={t.id}
-                            className="flex flex-col gap-1.5 rounded-[10px] bg-[#F6FBF8] p-3 text-[13px] leading-normal"
+                            className="flex flex-col gap-1.5 rounded-[10px] bg-[var(--color-callout-tip-bg)] p-3 text-[13px] leading-normal"
                           >
                             <span className="text-muted">{asked?.authorName} asked</span>
                             <p>“{asked?.bodyMarkdown}”</p>

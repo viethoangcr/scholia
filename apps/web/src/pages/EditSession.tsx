@@ -541,7 +541,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
             ) : null}
 
             {lastMerge ? (
-              <div className="mx-auto mb-7 flex w-[min(760px,calc(100%-32px))] items-center gap-3 rounded-xl border border-[#DDE1FA] bg-indigo-soft px-3.5 py-3 text-[13.5px] leading-snug text-[#2B2E52]">
+              <div className="mx-auto mb-7 flex w-[min(760px,calc(100%-32px))] items-center gap-3 rounded-xl border border-[var(--color-callout-info-border)] bg-indigo-soft px-3.5 py-3 text-[13.5px] leading-snug text-[var(--color-callout-info-ink)]">
                 <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full bg-indigo text-white">
                   <Sparkles size={12} fill="currentColor" />
                 </span>
@@ -554,7 +554,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
                 </span>
                 <button
                   type="button"
-                  className="h-8 flex-none rounded-lg border border-indigo-line bg-white px-[11px] text-[12.5px] font-semibold text-indigo-ink"
+                  className="h-8 flex-none rounded-lg border border-indigo-line bg-surface px-[11px] text-[12.5px] font-semibold text-indigo-ink"
                   onClick={() => editor.current?.scrollToHeading(lastMerge.heading ?? "")}
                 >
                   Show me
@@ -634,7 +634,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
                     <X size={16} />
                   </button>
                 </div>
-                <blockquote className="rounded-lg bg-[#FFF6E8] px-2.5 py-[7px] text-[12.5px] leading-normal text-[#5A4A33] shadow-[inset_2px_0_0_#F3B46E]">
+                <blockquote className="rounded-lg bg-[var(--color-quote-bg)] px-2.5 py-[7px] text-[12.5px] leading-normal text-[var(--color-quote-ink)] shadow-[inset_2px_0_0_var(--color-orange-line)]">
                   “{draft.quote.slice(0, 140)}”
                 </blockquote>
                 <label className="flex flex-col gap-1.5 text-[12.5px] text-muted">

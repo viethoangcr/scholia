@@ -44,12 +44,16 @@ function classes(node?: Element): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
-function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+function CopyButton({ text, label = "Copy", dark = false }: { text: string; label?: string; dark?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      className={iconButton}
+      className={
+        dark
+          ? "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border-0 bg-transparent px-2 text-[12.5px] font-medium text-[#d7d9df] hover:bg-white/10"
+          : iconButton
+      }
       onClick={() => {
         void navigator.clipboard?.writeText(text);
         setCopied(true);
@@ -102,8 +106,8 @@ function HighlightedCode({ text, lang, dataProps: data }: { text: string; lang: 
   return (
     <div className="code-block" {...data}>
       <div className="code-toolbar">
-        <span className="font-mono text-muted">{lang || "text"}</span>
-        <CopyButton text={text} />
+        <span className="font-mono text-[#a6adbd]">{lang || "text"}</span>
+        <CopyButton text={text} dark />
       </div>
       <pre>
         <code>

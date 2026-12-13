@@ -68,7 +68,7 @@ export function Login({ onDone, signedIn }: { onDone: () => void; signedIn: bool
               <input
                 name="slug"
                 required
-                pattern="[a-z0-9][-a-z0-9]{1,62}"
+                pattern="[a-z0-9][a-z0-9\\-]{1,62}"
                 placeholder="platform-eng"
                 className={`${field} text-sm`}
               />

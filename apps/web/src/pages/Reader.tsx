@@ -655,7 +655,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                             return (
                               <span key={heading.offset} className="flex items-center gap-1">
                                 <span
-                                  className={`block h-[3px] rounded-sm ${i === currentHeading ? "w-5 bg-ink" : count ? "w-3 bg-indigo" : "w-3 bg-[#C9C6BF]"}`}
+                                  className={`block h-[3px] rounded-sm ${i === currentHeading ? "w-5 bg-ink" : count ? "w-3 bg-indigo" : "w-3 bg-field-strong"}`}
                                 />
                                 <span
                                   className={`h-[5px] w-[5px] rounded-full ${count ? "bg-orange" : "bg-transparent"}`}
@@ -1380,7 +1380,7 @@ function ThreadCard({
     // biome-ignore lint/a11y/useKeyWithClickEvents: clicking the card focuses it; the reply box and buttons are keyboard reachable
     <article
       id={`thread-${thread.id}`}
-      className={`${threadCard} ${active ? threadCardActive : ""} ${thread.status === "resolved" ? "bg-pane" : ""} ${thread.status === "orphaned" ? "border-[#F0C4BF]" : ""}`}
+      className={`${threadCard} ${active ? threadCardActive : ""} ${thread.status === "resolved" ? "bg-pane" : ""} ${thread.status === "orphaned" ? "border-[var(--color-callout-danger-border)]" : ""}`}
       onClick={onFocus}
     >
       <div className="flex items-center gap-2 text-xs text-muted">

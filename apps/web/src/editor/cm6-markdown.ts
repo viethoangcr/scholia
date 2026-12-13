@@ -81,25 +81,25 @@ const mentionCompletion = (mentions: MentionOption[]) => (context: CompletionCon
 };
 
 const livePreviewStyle = HighlightStyle.define([
-  { tag: tags.heading1, fontSize: "1.5em", fontWeight: "800", lineHeight: "1.3", color: "#17181C" },
-  { tag: tags.heading2, fontSize: "1.3em", fontWeight: "700", lineHeight: "1.35", color: "#17181C" },
-  { tag: tags.heading3, fontSize: "1.15em", fontWeight: "700", lineHeight: "1.4", color: "#17181C" },
-  { tag: tags.heading4, fontSize: "1.05em", fontWeight: "700", lineHeight: "1.45", color: "#17181C" },
-  { tag: tags.strong, fontWeight: "700", color: "#17181C" },
+  { tag: tags.heading1, fontSize: "1.5em", fontWeight: "800", lineHeight: "1.3", color: "var(--color-ink)" },
+  { tag: tags.heading2, fontSize: "1.3em", fontWeight: "700", lineHeight: "1.35", color: "var(--color-ink)" },
+  { tag: tags.heading3, fontSize: "1.15em", fontWeight: "700", lineHeight: "1.4", color: "var(--color-ink)" },
+  { tag: tags.heading4, fontSize: "1.05em", fontWeight: "700", lineHeight: "1.45", color: "var(--color-ink)" },
+  { tag: tags.strong, fontWeight: "700", color: "var(--color-ink)" },
   { tag: tags.emphasis, fontStyle: "italic" },
-  { tag: tags.strikethrough, textDecoration: "line-through", color: "#626875" },
-  { tag: tags.link, color: "#2F38A8", textDecoration: "underline" },
-  { tag: tags.url, color: "#9A9EA8" },
+  { tag: tags.strikethrough, textDecoration: "line-through", color: "var(--color-muted)" },
+  { tag: tags.link, color: "var(--color-indigo-ink)", textDecoration: "underline" },
+  { tag: tags.url, color: "var(--color-faint)" },
   {
     tag: tags.monospace,
     fontFamily: "var(--font-mono)",
-    background: "#F1F0EC",
+    background: "var(--color-paper-2)",
     borderRadius: "5px",
     padding: "1px 4px",
   },
-  { tag: tags.quote, color: "#3F434C" },
-  { tag: tags.processingInstruction, color: "#9A9EA8" },
-  { tag: tags.meta, color: "#9A9EA8" },
+  { tag: tags.quote, color: "var(--color-ink-2)" },
+  { tag: tags.processingInstruction, color: "var(--color-faint)" },
+  { tag: tags.meta, color: "var(--color-faint)" },
 ]);
 
 const refreshAnchors = StateEffect.define<null>();
