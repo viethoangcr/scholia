@@ -14,8 +14,15 @@
             : window.matchMedia("(prefers-color-scheme: dark)").matches
               ? "dark"
               : "light";
-        document.documentElement.dataset.theme = r;
-        document.documentElement.style.colorScheme = r;
+        const palettes = ["scholia", "catppuccin", "rose-pine", "tokyo-night", "gruvbox", "flexoki", "nord"];
+        const fonts = ["geist", "editorial", "humanist", "plex", "mono"];
+        const p = localStorage.getItem("scholia.palette");
+        const f = localStorage.getItem("scholia.font");
+        const root = document.documentElement;
+        root.dataset.theme = r;
+        root.dataset.palette = palettes.includes(p) ? p : "scholia";
+        root.dataset.font = fonts.includes(f) ? f : "geist";
+        root.style.colorScheme = r;
       } catch {}
     </script>
   </head>

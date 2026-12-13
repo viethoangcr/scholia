@@ -522,14 +522,14 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                 {connected ? "Live" : "Offline"}
               </span>
               <div
-                className="flex items-center max-lg:hidden [&>*+*]:-ml-1.5 [&>span]:shadow-[0_0_0_2px_#fff]"
+                className="flex items-center max-lg:hidden [&>*+*]:-ml-1.5 [&>span]:shadow-[0_0_0_2px_var(--color-surface)]"
                 title={`Here now: ${presence.people.join(", ") || me.user.displayName}`}
               >
                 {presence.people.slice(0, 2).map((name) => (
                   <Avatar key={name} name={name} size={30} />
                 ))}
                 <span
-                  className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full bg-indigo text-white"
+                  className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full bg-indigo text-on-accent"
                   title="Agents watching this document"
                 >
                   <Sparkles size={13} aria-hidden="true" />
@@ -712,7 +712,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                       <span className="rounded-[7px] bg-paper-2 px-[9px] py-1.5 font-medium text-ink-2">Public</span>
                     ) : null}
                   </div>
-                  <h1 className="mb-4.5 text-[clamp(28px,2.9vw,44px)] font-extrabold leading-[1.08] tracking-[-0.035em] text-ink [text-wrap:balance] max-lg:text-[28px]">
+                  <h1 className="mb-4.5 font-display text-[clamp(28px,2.9vw,44px)] font-extrabold leading-[1.08] tracking-[-0.035em] text-ink [text-wrap:balance] max-lg:text-[28px]">
                     {artifact.title}
                   </h1>
                   <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line-soft pb-7 text-[13.5px] text-muted max-lg:mb-6 max-lg:gap-x-3 max-lg:gap-y-1.5 max-lg:pb-[18px]">
@@ -759,7 +759,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
                       type="button"
                       className={`absolute right-6 z-[2] flex h-[30px] min-w-11 items-center justify-center gap-[5px] rounded-full border px-[9px] text-[12.5px] font-semibold max-lg:static max-lg:mt-1.5 max-lg:w-max ${
                         activeThread === bubble.threadId
-                          ? "border-orange bg-orange text-white shadow-[0_4px_12px_rgba(208,106,18,0.3)]"
+                          ? "border-orange bg-orange text-on-orange shadow-sm"
                           : "border-orange-line bg-surface text-orange-ink hover:bg-orange-soft"
                       }`}
                       style={{ top: bubble.top } as CSSProperties}
@@ -989,14 +989,14 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
       {selection ? (
         <div
           ref={toolbarRef}
-          className="fixed z-[60] flex -translate-x-1/2 -translate-y-full gap-0.5 rounded-[11px] bg-rail p-1 shadow-[0_10px_30px_rgba(23,24,28,0.22)] max-lg:max-w-[calc(100vw-24px)] max-lg:flex-wrap"
+          className="fixed z-[60] flex -translate-x-1/2 -translate-y-full gap-0.5 rounded-[11px] border border-floating-border bg-floating p-1 shadow-lg max-lg:max-w-[calc(100vw-24px)] max-lg:flex-wrap"
           role="toolbar"
           aria-label="Selection"
           style={{ left: selection.rect.left + selection.rect.width / 2, top: selection.rect.top - 10 }}
         >
           <button
             type="button"
-            className="flex h-9 items-center gap-[7px] rounded-lg border-0 bg-transparent px-3 text-[13px] font-medium text-white hover:bg-rail-active max-lg:px-2.5"
+            className="flex h-9 items-center gap-[7px] rounded-lg border-0 bg-transparent px-3 text-[13px] font-medium text-floating-ink hover:bg-floating-active max-lg:px-2.5"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               setActiveThread(null);
@@ -1005,11 +1005,11 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
               setSheetOpen(true);
             }}
           >
-            <MessageSquare size={15} /> Comment <kbd className="border-0 p-0 text-[11px] text-[#A9ACB6]">C</kbd>
+            <MessageSquare size={15} /> Comment <kbd className="border-0 p-0 text-[11px] text-floating-muted">C</kbd>
           </button>
           <button
             type="button"
-            className="flex h-9 items-center gap-[7px] rounded-lg border-0 bg-indigo px-3 text-[13px] font-semibold text-white hover:bg-indigo-ink max-lg:px-2.5"
+            className="flex h-9 items-center gap-[7px] rounded-lg border-0 bg-indigo px-3 text-[13px] font-semibold text-on-accent hover:bg-indigo-hover max-lg:px-2.5"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               setActiveThread(null);
@@ -1022,7 +1022,7 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
           </button>
           <button
             type="button"
-            className="flex h-9 w-9 items-center justify-center rounded-lg border-0 bg-transparent text-white hover:bg-rail-active"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border-0 bg-transparent text-floating-ink hover:bg-floating-active"
             aria-label="Copy link to this passage"
             title="Copy link to this passage"
             onMouseDown={(event) => event.preventDefault()}
@@ -1035,24 +1035,24 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
 
       {toast ? (
         <div
-          className="fixed bottom-7 left-1/2 z-[80] flex max-w-[calc(100%-32px)] animate-rise items-center gap-3.5 rounded-2xl bg-rail px-2.5 py-2.5 pl-4 text-[13.5px] text-white shadow-[0_18px_40px_rgba(23,24,28,0.28)] max-lg:bottom-[76px] max-sm:flex-wrap"
+          className="fixed bottom-7 left-1/2 z-[80] flex max-w-[calc(100%-32px)] animate-rise items-center gap-3.5 rounded-2xl border border-floating-border bg-floating px-2.5 py-2.5 pl-4 text-[13.5px] text-floating-ink shadow-lg max-lg:bottom-[76px] max-sm:flex-wrap"
           role="status"
         >
-          <Check size={16} className="flex-none text-[#7FD3A0]" />
+          <Check size={16} className="flex-none text-floating-green" />
           <span>
-            Updated to <span className="font-mono text-[#D7D9DF]">v{toast.headSeq}</span>
+            Updated to <span className="font-mono text-floating-muted">v{toast.headSeq}</span>
             {toast.resolved ? ` — ${toast.resolved} comment${toast.resolved === 1 ? "" : "s"} resolved` : ""}
             {toast.added || toast.deleted ? (
-              <span className="text-muted">
+              <span className="text-floating-muted">
                 {" "}
-                · <span className="font-semibold text-green">+{toast.added}</span>{" "}
-                <span className="font-semibold text-red">−{toast.deleted}</span>
+                · <span className="font-semibold text-floating-green">+{toast.added}</span>{" "}
+                <span className="font-semibold text-floating-red">−{toast.deleted}</span>
               </span>
             ) : null}
           </span>
           <Link
             href={`/w/${ws}/a/${id}/history`}
-            className="flex h-8 flex-none items-center rounded-lg bg-rail-active px-3 font-semibold text-white hover:text-white hover:no-underline"
+            className="flex h-8 flex-none items-center rounded-lg bg-floating-active px-3 font-semibold text-floating-ink hover:text-floating-ink hover:no-underline"
           >
             See changes
           </Link>
@@ -1061,10 +1061,10 @@ export function Reader({ ws, id, me }: { ws: string; id: string; me: Me }) {
 
       {notice ? (
         <div
-          className="fixed bottom-7 left-1/2 z-[80] flex max-w-[calc(100%-32px)] animate-rise items-center gap-3.5 rounded-2xl bg-rail px-4 py-2.5 text-[13.5px] text-white shadow-[0_18px_40px_rgba(23,24,28,0.28)] max-lg:bottom-[76px]"
+          className="fixed bottom-7 left-1/2 z-[80] flex max-w-[calc(100%-32px)] animate-rise items-center gap-3.5 rounded-2xl border border-floating-border bg-floating px-4 py-2.5 text-[13.5px] text-floating-ink shadow-lg max-lg:bottom-[76px]"
           role="status"
         >
-          <Check size={16} className="flex-none text-[#7FD3A0]" />
+          <Check size={16} className="flex-none text-floating-green" />
           <span>{notice}</span>
         </div>
       ) : null}
@@ -1131,26 +1131,26 @@ function HandOff({ ws, slug, count }: { ws: string; slug: string; count: number 
   const [failed, setFailed] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   return (
-    <section className="flex flex-none flex-col gap-3 rounded-2xl bg-rail p-4 text-white">
+    <section className="flex flex-none flex-col gap-3 rounded-2xl border border-floating-border bg-floating p-4 text-floating-ink">
       <h2 className="text-sm font-semibold">
         {count} open comment{count === 1 ? "" : "s"} {count === 1 ? "is" : "are"} ready for an agent
       </h2>
-      <code className="block rounded-[9px] bg-[#24262C] px-3 py-2.5 font-mono text-xs leading-[1.55] text-[#D7D9DF] [overflow-wrap:anywhere]">
+      <code className="block rounded-[9px] bg-floating-active px-3 py-2.5 font-mono text-xs leading-[1.55] text-floating-ink [overflow-wrap:anywhere]">
         {prompt}
       </code>
       {showHelp ? (
-        <p className="text-[12.5px] leading-snug text-[#D7D9DF]">
+        <p className="text-[12.5px] leading-snug text-floating-muted">
           Paste it into Claude Code, Cursor or any MCP client. The agent reads every open thread inline and resolves
           them in one atomic patch.
         </p>
       ) : null}
       {failed ? (
-        <p className="text-[12.5px] text-[#F3B4A9]">Could not copy — select the prompt and copy it manually.</p>
+        <p className="text-[12.5px] text-floating-red">Could not copy — select the prompt and copy it manually.</p>
       ) : null}
       <div className="flex gap-2">
         <button
           type="button"
-          className="h-[38px] flex-1 rounded-[9px] border-0 bg-indigo text-[13px] font-semibold text-white hover:bg-indigo-ink"
+          className="h-[38px] flex-1 rounded-[9px] border-0 bg-indigo text-[13px] font-semibold text-on-accent hover:bg-indigo-hover"
           onClick={() => {
             setFailed(false);
             void copyText(prompt)
@@ -1165,7 +1165,7 @@ function HandOff({ ws, slug, count }: { ws: string; slug: string; count: number 
         </button>
         <button
           type="button"
-          className="h-[38px] rounded-[9px] border border-[#3A3C44] bg-transparent px-3 text-[13px] font-medium text-white hover:bg-rail-active"
+          className="h-[38px] rounded-[9px] border border-floating-border bg-transparent px-3 text-[13px] font-medium text-floating-ink hover:bg-floating-active"
           aria-pressed={showHelp}
           onClick={() => setShowHelp((value) => !value)}
         >
@@ -1260,11 +1260,8 @@ function PatchEntry({ ws, id, revision }: { ws: string; id: string; revision: Re
           </span>
           <span className="text-sm font-semibold leading-snug">{revision.label ?? "Update"}</span>
           <span className="flex h-1 gap-[3px]" aria-hidden="true">
-            <span className="rounded-sm bg-[#59A77A]" style={{ flex: Math.max(1, Math.round((added / total) * 12)) }} />
-            <span
-              className="rounded-sm bg-[#E0806F]"
-              style={{ flex: Math.max(1, Math.round((deleted / total) * 12)) }}
-            />
+            <span className="rounded-sm bg-green" style={{ flex: Math.max(1, Math.round((added / total) * 12)) }} />
+            <span className="rounded-sm bg-red" style={{ flex: Math.max(1, Math.round((deleted / total) * 12)) }} />
             <span className="rounded-sm bg-line-soft" style={{ flex: 12 }} />
           </span>
           {resolved ? (
@@ -1415,7 +1412,7 @@ function ThreadCard({
                   <button
                     key={choice}
                     type="button"
-                    className="h-8 rounded-full border border-indigo-line bg-indigo-soft px-3 text-[12.5px] font-medium text-indigo-ink hover:bg-indigo-tint aria-pressed:border-indigo aria-pressed:bg-indigo aria-pressed:text-white"
+                    className="h-8 rounded-full border border-indigo-line bg-indigo-soft px-3 text-[12.5px] font-medium text-indigo-ink hover:bg-indigo-tint aria-pressed:border-indigo aria-pressed:bg-indigo aria-pressed:text-on-accent"
                     aria-pressed={message.answeredChoice === choice}
                     disabled={busy || !!message.answeredChoice || !canComment}
                     onClick={(event) => {

@@ -2,6 +2,7 @@ import { Check, ChevronLeft } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type AgentToken, ApiError, api, type Me, type Member, post, type Role } from "../api";
 import { Select } from "../components/Select";
+import { AppearanceSettings } from "../components/ThemePicker";
 import { Link } from "../router";
 import { AppRail, useShellInfo } from "../shell";
 import { Avatar, Badge, btnDark, btnPrimary, card, copyText, field, timeAgo } from "../ui";
@@ -20,7 +21,7 @@ const dangerButton =
 
 export function Settings({ ws, me }: { ws: string; me: Me }) {
   const info = useShellInfo(ws);
-  const [tab, setTab] = useState<"agents" | "members">("agents");
+  const [tab, setTab] = useState<"agents" | "members" | "appearance">("agents");
   const [tokens, setTokens] = useState<AgentToken[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [created, setCreated] = useState<{ name: string; secret: string } | null>(null);
@@ -80,7 +81,7 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
           >
             <ChevronLeft size={16} /> {info.workspace?.name ?? ws}
           </Link>
-          <h1 className="text-[26px] font-bold tracking-[-0.02em]">Agents &amp; members</h1>
+          <h1 className="font-display text-[26px] font-bold tracking-[-0.02em]">Workspace settings</h1>
 
           <div role="tablist" aria-label="Settings sections" className="flex gap-1 border-b border-line">
             <button
@@ -88,8 +89,8 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
               role="tab"
               aria-selected={tab === "agents"}
               onClick={() => setTab("agents")}
-              className={`-mb-px min-h-11 border-0 border-b-2 bg-transparent px-3.5 text-sm font-semibold ${
-                tab === "agents" ? "border-b-ink text-ink" : "border-b-transparent text-muted"
+              className={`-mb-px min-h-11 cursor-pointer border-0 border-b-2 bg-transparent px-3.5 text-sm font-semibold ${
+                tab === "agents" ? "border-b-ink text-ink" : "border-b-transparent text-muted hover:text-ink"
               }`}
             >
               Agents · {active.length}
@@ -99,11 +100,22 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
               role="tab"
               aria-selected={tab === "members"}
               onClick={() => setTab("members")}
-              className={`-mb-px min-h-11 border-0 border-b-2 bg-transparent px-3.5 text-sm font-semibold ${
-                tab === "members" ? "border-b-ink text-ink" : "border-b-transparent text-muted"
+              className={`-mb-px min-h-11 cursor-pointer border-0 border-b-2 bg-transparent px-3.5 text-sm font-semibold ${
+                tab === "members" ? "border-b-ink text-ink" : "border-b-transparent text-muted hover:text-ink"
               }`}
             >
               Members · {members.length}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "appearance"}
+              onClick={() => setTab("appearance")}
+              className={`-mb-px min-h-11 cursor-pointer border-0 border-b-2 bg-transparent px-3.5 text-sm font-semibold ${
+                tab === "appearance" ? "border-b-ink text-ink" : "border-b-transparent text-muted hover:text-ink"
+              }`}
+            >
+              Appearance
             </button>
           </div>
           {error ? <p className="text-[13px] text-red">{error}</p> : null}
@@ -146,7 +158,7 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
                     <summary className="flex min-h-8 cursor-pointer items-center font-semibold">
                       Add to your agent
                     </summary>
-                    <pre className="mt-2 overflow-x-auto rounded-[10px] bg-rail px-4 py-3.5 font-mono text-[12.5px] leading-[1.6] text-[#E6E8EC]">
+                    <pre className="mt-2 overflow-x-auto rounded-[10px] border border-[var(--color-code-border)] bg-[var(--color-code-bg)] px-4 py-3.5 font-mono text-[12.5px] leading-[1.6] text-[var(--color-code-ink)]">
                       {`claude mcp add scholia -e SCHOLIA_API_URL=${apiUrl} -e SCHOLIA_TOKEN=$SCHOLIA_TOKEN \\\n  -- node packages/mcp/dist/index.js --workspace ${ws}`}
                     </pre>
                   </details>
@@ -245,6 +257,8 @@ export function Settings({ ws, me }: { ws: string; me: Me }) {
                 </div>
               </section>
             </>
+          ) : tab === "appearance" ? (
+            <AppearanceSettings />
           ) : (
             <section aria-label="Members" className={`${card} overflow-hidden`}>
               {role === "owner" ? (

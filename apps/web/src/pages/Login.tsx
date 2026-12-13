@@ -1,8 +1,7 @@
-import { Monitor, Moon, Sun } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { ApiError, post } from "../api";
+import { ThemePopoverButton } from "../components/ThemePicker";
 import { navigate } from "../router";
-import { useTheme } from "../theme";
 import { btnDark, field } from "../ui";
 
 const label = "flex flex-col gap-1.5 text-[12.5px] text-muted";
@@ -10,8 +9,6 @@ const label = "flex flex-col gap-1.5 text-[12.5px] text-muted";
 export function Login({ onDone, signedIn }: { onDone: () => void; signedIn: boolean }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [error, setError] = useState<string | null>(null);
-  const { mode: themeMode, cycle } = useTheme();
-  const ThemeIcon = themeMode === "dark" ? Moon : themeMode === "light" ? Sun : Monitor;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,20 +38,12 @@ export function Login({ onDone, signedIn }: { onDone: () => void; signedIn: bool
 
   return (
     <main className="relative grid min-h-screen place-items-center bg-paper px-4 py-10">
-      <button
-        type="button"
-        onClick={cycle}
-        aria-label={`Theme: ${themeMode} (click to switch)`}
-        title={`Theme: ${themeMode} (click to switch)`}
-        className="absolute right-4 top-4 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-line bg-surface text-ink-2 hover:bg-paper-2 hover:text-ink"
-      >
-        <ThemeIcon size={16} />
-      </button>
+      <ThemePopoverButton variant="surface" className="absolute right-4 top-4" />
       <form
         className="flex w-full max-w-[400px] flex-col gap-3.5 rounded-2xl border border-line bg-surface p-7 shadow-sm"
         onSubmit={submit}
       >
-        <h1 className="text-2xl font-extrabold tracking-[-0.02em]">Scholia</h1>
+        <h1 className="font-display text-2xl font-extrabold tracking-[-0.02em]">Scholia</h1>
         <p className="text-sm text-muted">Agents write. Humans comment. Agents resolve.</p>
         {signedIn ? (
           <>
@@ -68,7 +57,7 @@ export function Login({ onDone, signedIn }: { onDone: () => void; signedIn: bool
               <input
                 name="slug"
                 required
-                pattern="[a-z0-9][a-z0-9\\-]{1,62}"
+                pattern="[a-z0-9][a-z0-9-]{1,62}"
                 placeholder="platform-eng"
                 className={`${field} text-sm`}
               />

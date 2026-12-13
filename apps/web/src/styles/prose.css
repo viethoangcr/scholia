@@ -5,6 +5,8 @@
 @layer components {
   .markdown-body {
     position: relative;
+    font-family: var(--font-prose);
+    font-optical-sizing: auto;
   }
 
   .markdown-body > * + * {
@@ -35,6 +37,8 @@
   .markdown-body h3,
   .markdown-body h4 {
     color: var(--color-ink);
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
     text-wrap: balance;
   }
 
@@ -141,8 +145,9 @@
 
   .markdown-body .code-block {
     overflow: hidden;
+    border: 1px solid var(--color-code-border);
     border-radius: 12px;
-    background: var(--color-rail);
+    background: var(--color-code-bg);
   }
 
   .markdown-body .code-toolbar {
@@ -152,21 +157,26 @@
     justify-content: space-between;
     gap: 8px;
     padding: 8px 12px;
-    background: #1e1f25;
-    color: var(--color-rail-icon);
+    border-bottom: 1px solid var(--color-code-border);
+    background: var(--color-code-toolbar);
+    color: var(--color-code-muted);
     font-size: 12px;
   }
 
   .markdown-body .code-toolbar button {
-    color: #d7d9df;
+    color: var(--color-code-muted);
+  }
+
+  .markdown-body .code-toolbar button:hover {
+    color: var(--color-code-ink);
   }
 
   .markdown-body .code-block pre {
     margin: 0;
     padding: 16px 18px;
     overflow-x: auto;
-    background: var(--color-rail);
-    color: #e6e7eb;
+    background: var(--color-code-bg);
+    color: var(--color-code-ink);
     font-size: 13.5px;
     line-height: 1.65;
   }
@@ -186,17 +196,22 @@
   .markdown-body .code-line .line-no {
     flex: none;
     width: 26px;
-    color: #8d919c;
+    color: var(--color-code-line-no);
     text-align: right;
     user-select: none;
   }
 
   .markdown-body .code-line.add {
-    background: rgb(46 122 78 / 0.22);
+    background: var(--color-code-add);
   }
 
   .markdown-body .code-line.del {
-    background: rgb(180 50 31 / 0.22);
+    background: var(--color-code-del);
+  }
+
+  .markdown-body .code-line.add .line-no,
+  .markdown-body .code-line.del .line-no {
+    color: var(--color-code-ink);
   }
 
   .markdown-body .mermaid {
