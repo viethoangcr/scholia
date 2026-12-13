@@ -7,10 +7,13 @@ Agent-native artifact service on Cloudflare. Agents write Markdown, humans read 
 - **On-demand Yjs edit mode** — CodeMirror 6 + Yjs loaded only when a human clicks "Edit".
 - **MCP server** — `artifact_list`, `artifact_read`, `artifact_patch`, `artifact_create`, `artifact_comments`, `artifact_upload_image`.
 
-Design documents live in [`docs/specs`](docs/specs):
+Documentation lives in [`docs/`](docs/README.md):
 
-- [Agent-native architecture spec](docs/specs/artifact-service-agent-native-spec.md)
-- [UI/UX reference](docs/specs/artifact-service-ui-ux.html)
+- [Documentation index & reading guide](docs/README.md) — **start here** to see when to read which document
+- [Architecture & project layout](docs/architecture.md) — monorepo structure, package/module maps, data flows, invariants
+- [Development guidelines](docs/development-guidelines.md) — coding standards, D1/DO/Web/MCP rules, testing, and CI/PR workflow
+- [Roadmap & future aims](docs/roadmap.md) — shipped baseline, maintainability targets, and planned milestones
+- [Agent-native architecture spec](docs/specs/artifact-service-agent-native-spec.md) & [UI/UX reference](docs/specs/artifact-service-ui-ux.html) — design source of truth
 
 ## Layout
 
@@ -103,7 +106,4 @@ tool argument optional.
 
 ## Roadmap
 
-1. D1 schema, auth, stateless reader/commenter API, inline comment annotator.
-2. `ArtifactCoordinator` DO + atomic `applyAgentPatch()` diff/offset engine + live WS push.
-3. MCP server + R2 image pipeline.
-4. Dual-mode React client + lazy CodeMirror 6/Yjs edit mode.
+Milestones 1–5 (stateless API, `ArtifactCoordinator` DO patch engine, MCP server + R2 assets/revision archival, dual-mode React client, UI/UX v2 boards, and color/typography theming) are shipped. See [docs/roadmap.md](docs/roadmap.md) for current technical debt targets and near-term / long-term development aims.

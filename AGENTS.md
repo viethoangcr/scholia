@@ -2,6 +2,18 @@
 
 Scholia is an agent-native artifact service on Cloudflare. Agents write Markdown, humans read and comment inline, agents resolve those comments in one atomic patch. The design source of truth is [`docs/specs/artifact-service-agent-native-spec.md`](docs/specs/artifact-service-agent-native-spec.md); the UI reference is [`docs/specs/artifact-service-ui-ux.html`](docs/specs/artifact-service-ui-ux.html). Do not edit specs unless asked.
 
+## Documentation Map (When to Read What)
+
+Read the relevant guide before making non-trivial changes (full index in [`docs/README.md`](docs/README.md)):
+
+- **[`docs/architecture.md`](docs/architecture.md)** — Read when locating files/modules, understanding package boundaries, data flows, storage tiers (D1/DO/R2/Edge Cache), or deployment topologies.
+- **[`docs/development-guidelines.md`](docs/development-guidelines.md)** — Read before writing code, adding D1 migrations, editing `ArtifactCoordinator`, changing UI/themes/editor bundles, updating MCP tools, writing tests, or opening a PR.
+- **[`docs/roadmap.md`](docs/roadmap.md)** — Read when planning features, prioritizing refactors/tech debt, or checking what is already shipped vs. planned (including non-goals).
+- **[`docs/specs/artifact-service-agent-native-spec.md`](docs/specs/artifact-service-agent-native-spec.md)** — Read when verifying exact API/MCP/RPC contracts, comment annotation syntax, or schema design intent.
+- **[`docs/specs/artifact-service-ui-ux.html`](docs/specs/artifact-service-ui-ux.html)** — Read when designing or modifying the seven UI boards (01–07).
+
+Keep living docs (`docs/architecture.md`, `docs/development-guidelines.md`, `docs/roadmap.md`) in sync when structural changes land.
+
 ## Toolchain
 
 - Node.js 26 and pnpm 12.23.0, pinned in `mise.toml` (`mise install`, then use `mise exec -- <cmd>` if shims are stale).
