@@ -257,11 +257,11 @@ export function History({ ws, id }: { ws: string; id: string }) {
                     </span>
                     <span className="mt-1 flex h-1 max-w-[220px] gap-[3px]" aria-hidden="true">
                       <span
-                        className="rounded-sm bg-[#59A77A]"
+                        className="rounded-sm bg-green"
                         style={{ flex: Math.max(1, Math.round((stats.added / total) * 12)) }}
                       />
                       <span
-                        className="rounded-sm bg-[#E0806F]"
+                        className="rounded-sm bg-red"
                         style={{ flex: Math.max(1, Math.round((stats.removed / total) * 12)) }}
                       />
                       <span className="rounded-sm bg-line-soft" style={{ flex: 12 }} />

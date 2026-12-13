@@ -23,7 +23,7 @@ import {
 } from "react";
 import { assetUrl } from "../api";
 import { Select } from "../components/Select";
-import { useTheme } from "../theme";
+import { ensureReadableTokenColor, useTheme } from "../theme";
 
 const iconButton =
   "inline-flex items-center justify-center gap-1.5 min-h-[34px] rounded-lg border-0 bg-transparent px-2 text-[12.5px] font-medium text-ink-2 hover:bg-paper-2";
@@ -44,14 +44,14 @@ function classes(node?: Element): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
-function CopyButton({ text, label = "Copy", dark = false }: { text: string; label?: string; dark?: boolean }) {
+function CopyButton({ text, label = "Copy", code = false }: { text: string; label?: string; code?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
       className={
-        dark
-          ? "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border-0 bg-transparent px-2 text-[12.5px] font-medium text-[#d7d9df] hover:bg-white/10"
+        code
+          ? "inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border-0 bg-transparent px-2 text-[12.5px] font-medium text-[var(--color-code-muted)] hover:bg-paper-2 hover:text-[var(--color-code-ink)]"
           : iconButton
       }
       onClick={() => {
@@ -70,20 +70,30 @@ type Token = { content: string; color?: string };
 /** Shiki is loaded on demand, only for documents that contain code blocks. */
 function useShikiTokens(code: string, lang: string): Token[][] | null {
   const [tokens, setTokens] = useState<Token[][] | null>(null);
-  const { resolved } = useTheme();
+  const { shikiTheme, palette, resolved } = useTheme();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: palette and resolved update --color-code-bg read via getComputedStyle
   useEffect(() => {
     if (!lang || lang === "diff" || lang === "text") return;
     let alive = true;
+    const codeBg = getComputedStyle(document.documentElement).getPropertyValue("--color-code-bg").trim() || "#ffffff";
     import("shiki")
-      .then(({ codeToTokens }) =>
-        codeToTokens(code, { lang: lang as "ts", theme: resolved === "dark" ? "github-dark" : "github-light" }),
-      )
-      .then((result) => alive && setTokens(result.tokens))
+      .then(({ codeToTokens }) => codeToTokens(code, { lang: lang as "ts", theme: shikiTheme }))
+      .then((result) => {
+        if (!alive) return;
+        setTokens(
+          result.tokens.map((line) =>
+            line.map((tok) => ({
+              content: tok.content,
+              color: ensureReadableTokenColor(tok.color, codeBg),
+            })),
+          ),
+        );
+      })
       .catch(() => undefined);
     return () => {
       alive = false;
     };
-  }, [code, lang, resolved]);
+  }, [code, lang, shikiTheme, palette, resolved]);
   return tokens;
 }
 
@@ -106,8 +116,8 @@ function HighlightedCode({ text, lang, dataProps: data }: { text: string; lang: 
   return (
     <div className="code-block" {...data}>
       <div className="code-toolbar">
-        <span className="font-mono text-[#a6adbd]">{lang || "text"}</span>
-        <CopyButton text={text} dark />
+        <span className="font-mono text-[var(--color-code-muted)]">{lang || "text"}</span>
+        <CopyButton text={text} code />
       </div>
       <pre>
         <code>
@@ -146,15 +156,39 @@ function MermaidDiagram({ code, ...rest }: { code: string }) {
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const { resolved } = useTheme();
+  const { resolved, palette, font } = useTheme();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: palette and font update CSS custom properties read via getComputedStyle
   useEffect(() => {
     let alive = true;
     import("mermaid")
       .then(async ({ default: mermaid }) => {
+        const css = getComputedStyle(document.documentElement);
+        const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
-          theme: resolved === "dark" ? "dark" : "neutral",
+          theme: "base",
+          themeVariables: {
+            darkMode: resolved === "dark",
+            background: token("--color-surface", "#ffffff"),
+            primaryColor: token("--color-indigo-tint", "#eef0fd"),
+            primaryTextColor: token("--color-ink", "#17181c"),
+            primaryBorderColor: token("--color-indigo-line", "#c9cef6"),
+            secondaryColor: token("--color-paper-2", "#efeee9"),
+            secondaryTextColor: token("--color-ink", "#17181c"),
+            secondaryBorderColor: token("--color-line", "#e7e5e1"),
+            tertiaryColor: token("--color-orange-soft", "#fff1de"),
+            tertiaryTextColor: token("--color-ink", "#17181c"),
+            tertiaryBorderColor: token("--color-orange-line", "#e89e4c"),
+            lineColor: token("--color-muted", "#5d6370"),
+            textColor: token("--color-ink", "#17181c"),
+            mainBkg: token("--color-indigo-tint", "#eef0fd"),
+            nodeBorder: token("--color-indigo-line", "#c9cef6"),
+            clusterBkg: token("--color-paper", "#f5f4f1"),
+            clusterBorder: token("--color-line", "#e7e5e1"),
+            edgeLabelBackground: token("--color-surface", "#ffffff"),
+            fontFamily: token("--font-sans", "sans-serif"),
+          },
         });
         const { svg: out } = await mermaid.render(`mermaid-${++mermaidCounter}`, code);
         if (alive) setSvg(out);
@@ -163,7 +197,7 @@ function MermaidDiagram({ code, ...rest }: { code: string }) {
     return () => {
       alive = false;
     };
-  }, [code, resolved]);
+  }, [code, resolved, palette, font]);
   return (
     <figure className="mermaid" {...rest}>
       <div className="code-toolbar">

@@ -411,7 +411,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
               {editors.map((name, index) => (
                 <span
                   key={name}
-                  className={index === 0 ? "" : "-ml-0.5 shadow-[0_0_0_2px_#fff]"}
+                  className={index === 0 ? "" : "-ml-0.5 shadow-[0_0_0_2px_var(--color-surface)]"}
                   style={{ zIndex: editors.length - index }}
                 >
                   <Avatar name={name} size={30} />
@@ -542,7 +542,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
 
             {lastMerge ? (
               <div className="mx-auto mb-7 flex w-[min(760px,calc(100%-32px))] items-center gap-3 rounded-xl border border-[var(--color-callout-info-border)] bg-indigo-soft px-3.5 py-3 text-[13.5px] leading-snug text-[var(--color-callout-info-ink)]">
-                <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full bg-indigo text-white">
+                <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full bg-indigo text-on-accent">
                   <Sparkles size={12} fill="currentColor" />
                 </span>
                 <span className="flex-1">
@@ -727,7 +727,7 @@ export function EditSession({ ws, id, me }: { ws: string; id: string; me: Me }) 
 
       {notice ? (
         <div
-          className="fixed bottom-7 left-1/2 z-[80] max-w-[calc(100%-32px)] animate-rise rounded-2xl bg-rail px-4 py-2.5 text-[13.5px] text-white shadow-[0_18px_40px_rgba(23,24,28,0.28)] max-lg:bottom-[76px]"
+          className="fixed bottom-7 left-1/2 z-[80] max-w-[calc(100%-32px)] animate-rise rounded-2xl border border-floating-border bg-floating px-4 py-2.5 text-[13.5px] text-floating-ink shadow-lg max-lg:bottom-[76px]"
           role="status"
         >
           {notice}

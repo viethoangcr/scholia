@@ -1,9 +1,9 @@
-import { Bell, FileText, Home, LogOut, Monitor, Moon, Plus, Search, Settings, Sparkles, Sun } from "lucide-react";
+import { Bell, FileText, Home, LogOut, Plus, Search, Settings, Sparkles } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Me, type NeedItem, post, type Workspace } from "./api";
+import { ThemePopoverButton } from "./components/ThemePicker";
 import { Link, navigate } from "./router";
-import { useTheme } from "./theme";
 
 export interface ShellInfo {
   workspace: Workspace | null;
@@ -44,11 +44,8 @@ export type RailActive = "home" | "documents" | "settings";
 const railShell =
   "sticky top-0 z-30 flex h-screen w-16 flex-none flex-col items-center gap-1.5 bg-rail py-3.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-auto max-lg:h-[60px] max-lg:w-full max-lg:flex-row max-lg:justify-around max-lg:px-2 max-lg:py-1.5";
 
-/** 64px dark icon rail shared by boards 01–06 (UI/UX v2). */
+/** 64px icon rail shared by boards 01–06 (UI/UX v2). */
 export function AppRail({ ws, me, active, info }: { ws: string; me: Me; active: RailActive; info: ShellInfo }) {
-  const { mode, cycle } = useTheme();
-  const ThemeIcon = mode === "dark" ? Moon : mode === "light" ? Sun : Monitor;
-  const themeLabel = mode === "dark" ? "Theme: Dark" : mode === "light" ? "Theme: Light" : "Theme: System";
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ left: number; bottom: number } | null>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
@@ -96,7 +93,7 @@ export function AppRail({ ws, me, active, info }: { ws: string; me: Me; active: 
     <nav className={railShell} aria-label="Workspace">
       <Link
         href={`/w/${ws}`}
-        className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-[11px] bg-white text-sm font-extrabold tracking-[-0.02em] text-rail no-underline hover:text-rail hover:no-underline max-lg:hidden"
+        className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-[11px] bg-rail-brand text-sm font-extrabold tracking-[-0.02em] text-rail-brand-ink no-underline hover:text-rail-brand-ink hover:no-underline max-lg:hidden"
         aria-label={`${info.workspace?.name ?? ws} home`}
       >
         {mark}
@@ -119,15 +116,7 @@ export function AppRail({ ws, me, active, info }: { ws: string; me: Me; active: 
         <Search size={20} />
       </RailLink>
       <div className="mt-auto flex flex-col items-center gap-1.5 max-lg:mt-0 max-lg:flex-row">
-        <button
-          type="button"
-          onClick={cycle}
-          aria-label={`${themeLabel} (click to switch)`}
-          title={`${themeLabel} (click to switch)`}
-          className="relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-rail-icon hover:bg-rail-active hover:text-white"
-        >
-          <ThemeIcon size={20} />
-        </button>
+        <ThemePopoverButton variant="rail" />
         <RailLink to={`/w/${ws}/settings`} label="Agents and members" active={active === "settings"}>
           <Sparkles size={20} />
         </RailLink>
@@ -212,8 +201,8 @@ function RailLink({
   return (
     <Link
       href={to}
-      className={`relative flex h-11 w-11 items-center justify-center rounded-[10px] no-underline hover:bg-rail-active hover:text-white hover:no-underline ${
-        active ? "bg-rail-active text-white" : "text-rail-icon"
+      className={`relative flex h-11 w-11 items-center justify-center rounded-[10px] no-underline hover:bg-rail-active hover:text-rail-ink hover:no-underline ${
+        active ? "bg-rail-active text-rail-ink" : "text-rail-icon"
       }`}
       aria-label={label}
       aria-current={active ? "page" : undefined}
@@ -221,7 +210,7 @@ function RailLink({
       {children}
       {dot ? (
         <span
-          className="absolute right-2 top-2 h-[9px] w-[9px] rounded-full border-2 border-rail bg-[#F08A2C]"
+          className="absolute right-2 top-2 h-[9px] w-[9px] rounded-full border-2 border-rail bg-orange"
           aria-hidden="true"
         />
       ) : null}

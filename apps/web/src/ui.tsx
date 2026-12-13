@@ -15,19 +15,19 @@ export function initials(name: string): string {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : (parts[0]?.[1] ?? ""))).toUpperCase();
 }
 
-const PALETTE = [
-  ["#FFE2B8", "#8A4208"],
-  ["#D6EEDF", "#1F5A3A"],
-  ["#E3E0F7", "#3F3486"],
-  ["#F9DCDC", "#8A2424"],
-  ["#DCEBF7", "#1D4F7A"],
+const PALETTE: readonly [string, string][] = [
+  ["var(--color-avatar-1-bg)", "var(--color-avatar-1-fg)"],
+  ["var(--color-avatar-2-bg)", "var(--color-avatar-2-fg)"],
+  ["var(--color-avatar-3-bg)", "var(--color-avatar-3-fg)"],
+  ["var(--color-avatar-4-bg)", "var(--color-avatar-4-fg)"],
+  ["var(--color-avatar-5-bg)", "var(--color-avatar-5-fg)"],
 ];
 
 export function Avatar({ name, agent = false, size = 28 }: { name: string; agent?: boolean; size?: number }) {
   if (agent) {
     return (
       <span
-        className="inline-flex flex-none items-center justify-center rounded-full bg-indigo text-white"
+        className="inline-flex flex-none items-center justify-center rounded-full bg-indigo text-on-accent"
         style={{ width: size, height: size }}
         title={name}
       >
@@ -78,7 +78,7 @@ export const btnBase =
   "inline-flex items-center justify-center gap-[7px] min-h-10 whitespace-nowrap rounded-[9px] px-3.5 text-[13.5px] font-semibold no-underline";
 
 export const btnDark = `${btnBase} bg-ink text-surface hover:opacity-90 hover:text-surface hover:no-underline`;
-export const btnPrimary = `${btnBase} bg-indigo text-white hover:bg-indigo-ink hover:text-white hover:no-underline`;
+export const btnPrimary = `${btnBase} bg-indigo text-on-accent hover:bg-indigo-hover hover:text-on-accent hover:no-underline`;
 export const btnOutline = `${btnBase} border border-field-strong bg-surface text-ink hover:bg-paper hover:text-ink hover:no-underline`;
 
 export const field =
